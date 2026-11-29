@@ -299,8 +299,8 @@
       const bybitDecision=decision==='EXIT'?'EXIT ADVISED':
         decision==='PROTECT'&&executionResult==='STOP_ADJUSTED'?'STOP UPDATED':decision;
       const label=bybitOwned?(failedAttempt?'REVIEW FAILED':recordedReview?
-        bybitDecision+(freshness==='STALE'?' · STALE':''):'BYBIT REVIEW PENDING'):
-        failedAttempt?'REVIEW FAILED':recordedReview&&freshness==='STALE'?'REVIEW STALE':
+        bybitDecision+(freshness==='STALE'?' · LAST REVIEW':''):'BYBIT REVIEW PENDING'):
+        failedAttempt?'REVIEW FAILED':recordedReview&&freshness==='STALE'?'LAST REVIEW · '+decision:
         recordedReview?decision:attempt?missing:'NOT REVIEWED';
       const ai=el('span',p.position_type==='BYBIT_LIVE'&&!recordedReview?
         p.entry_authority==='SOL'?'AI-INITIATED TRADE':p.entry_authority==='MANUAL'?'MANUAL BYBIT ENTRY':'ENTRY SOURCE UNAVAILABLE':
@@ -309,7 +309,7 @@
         bybitOwned?(failedAttempt?'Latest Bybit AI review failed':'Waiting for a completed Bybit AI review'):
         attempt?'Latest review attempt: '+attempt.toLowerCase():'No completed AI review recorded';
       summary.append(status,ai);
-      const reviewNote=el('p',(recordedReview?'AI '+freshness.toLowerCase()+' decision · ':'No completed AI review recorded. ')+
+      const reviewNote=el('p',(recordedReview?(freshness==='STALE'?'Last AI review · ':'AI '+freshness.toLowerCase()+' decision · '):'No completed AI review recorded. ')+
         (attempt&&attempt!=='COMPLETED'?'Latest attempt: '+attempt.toLowerCase()+' · ':'')+
         (executionResult==='BLOCKED'?'Execution blocked · decision retained':outcome),'home-position-review-outcome');
       const distance=validStop&&mark>0?(p.side==='LONG'?mark-active:active-mark)/mark*100:null;
