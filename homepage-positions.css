@@ -169,13 +169,13 @@
 #home .home-terminal-events li { display:grid; grid-template-columns:8ch 10ch minmax(0,1fr); gap:0 8px; padding:5px 0; border-bottom:1px solid #12314090; overflow-wrap:anywhere; }
 #home .home-terminal-events time { color:#66ddf3; font-variant-numeric:tabular-nums; }
 #home .home-terminal-category { color:#78deee; font-size:10px; font-weight:700; padding-top:2px; }
-#home .home-terminal-events [data-category="MOMENTUM"] .home-terminal-category,
-#home .home-terminal-events [data-category="BREAKOUT"] .home-terminal-category { color:#cfacfb; }
-#home .home-terminal-events [data-category="RANKING"] .home-terminal-category,
-#home .home-terminal-events [data-category="SOL"] .home-terminal-category { color:#96baff; }
-#home .home-terminal-events [data-category="RISK"] .home-terminal-category,
-#home .home-terminal-events [data-category="DECISION"] .home-terminal-category { color:#f0c778; }
-#home .home-terminal-events [data-category="EXECUTION"] .home-terminal-category { color:#73e3b9; }
+#home .home-terminal-events [data-category="FILTER"] .home-terminal-category { color:#96baff; }
+#home .home-terminal-events [data-category="ANALYSIS"] .home-terminal-category,
+#home .home-terminal-events [data-category="AI"] .home-terminal-category { color:#cfacfb; }
+#home .home-terminal-events [data-category="RANK"] .home-terminal-category { color:#fff; }
+#home .home-terminal-events [data-category="REJECTED"] .home-terminal-category { color:#f0c778; }
+#home .home-terminal-events [data-category="APPROVED"] .home-terminal-category { color:#73e3b9; }
+#home .home-terminal-events [data-category="TRADE"] .home-terminal-category { color:#46ffaa; }
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
 #home .home-terminal-footer { display:flex; align-items:baseline; gap:8px; min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
 #home .home-terminal-cursor { flex:0 0 6px; height:10px; background:#6de5ec; opacity:.55; }

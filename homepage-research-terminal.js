@@ -9,7 +9,11 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
-  const categories = new Set(['DISCOVERY', 'SCREENING', 'TECHNICAL', 'MOMENTUM', 'BREAKOUT', 'RANKING', 'SOL', 'RISK', 'DECISION', 'EXECUTION']);
+  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE']);
+  const legacyCategories = new Map([
+    ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
+    ['MOMENTUM', 'ANALYSIS'], ['BREAKOUT', 'ANALYSIS'], ['RANKING', 'RANK'], ['SOL', 'AI'],
+  ]);
   const present = text => window.AITerminology?.present(text) ?? text;
   const time = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -58,9 +62,11 @@
     const follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
     for (const row of rows) {
       const at = timestamp(row?.at);
-      if (!categories.has(row?.category) || !Number.isFinite(at) || at > servedAt ||
+      const label = legacyCategories.get(row?.category) ?? row?.category;
+      if (!categories.has(label) || !Number.isFinite(at) || at > servedAt ||
           typeof row.message !== 'string' || !row.message.trim() || row.message.length > 160) continue;
-      const key = JSON.stringify([at, row.category, row.message]);
+      if (row.category === 'SOL' && row.message.startsWith('No SOL entry assessments')) continue;
+      const key = JSON.stringify([at, label, row.message]);
       if (events.has(key)) continue;
       const element = document.createElement('li');
       const stamp = document.createElement('time');
@@ -69,8 +75,8 @@
       stamp.title = stamp.dateTime;
       const category = document.createElement('span');
       category.className = 'home-terminal-category';
-      category.textContent = row.category === 'SOL' ? 'AI' : row.category;
-      element.dataset.category = row.category;
+      category.textContent = label;
+      element.dataset.category = label;
       const message = document.createElement('span');
       message.textContent = present(row.message);
       element.append(stamp, category, message);

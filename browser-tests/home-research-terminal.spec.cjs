@@ -68,6 +68,7 @@ for (const count of [0, 1, 2, 6]) {
       { at: iso(-10000), category: 'BREAKOUT', message: 'Reviewed closed candles for breakout levels on 15 instruments.' },
       { at: iso(-10000), category: 'RANKING', message: 'Ranked 12 candidates by entry setup quality.' },
       { at: iso(-10000), category: 'SOL', message: 'No SOL entry assessments were recorded in this window.' },
+      { at: iso(-10000), category: 'AI', message: 'BTCUSDT was reviewed by AI.' },
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
@@ -76,8 +77,9 @@ for (const count of [0, 1, 2, 6]) {
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
-    await expect(terminal.locator('[data-category="SOL"] .home-terminal-category')).toHaveText('AI');
-    await expect(terminal).toContainText('No AI entry assessments were recorded in this window.');
+    await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
+    await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
+    await expect(terminal).not.toContainText('entry assessments were recorded');
     await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
     const card = await bounds(terminal);
     if (count === 0) await expect(grid).toContainText('No Open Bybit Positions');
@@ -133,7 +135,7 @@ test('terminal deduplicates, follows new activity, respects reading position and
   const initial = Array.from({ length: 18 }, (_, index) => event(index, firstAt));
   const html = '<img src=x onerror=alert(1)>';
   let reply = activity({ events: [ ...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
-    { at: firstAt, category: 'DECISION', message: html } ] });
+    { at: firstAt, category: 'REJECTED', message: html } ] });
   const { errors, terminalRequests } = await setup(page, 1, () => reply);
   const terminal = page.locator('#home-research-terminal');
   const status = terminal.getByRole('status');
