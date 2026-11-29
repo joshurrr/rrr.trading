@@ -1,0 +1,289 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+
+const endpoint = 'https://v4.rrr.trading/v4/live/research-activity';
+const iso = offset => new Date(Date.now() + offset).toISOString();
+const position = (symbol, index) => ({
+  id: 'test-position-' + index, symbol: symbol + 'USDT', position_type: 'BYBIT_LIVE',
+  exchange: 'bybit', side: 'LONG', availability: 'AVAILABLE', quantity: '2',
+  entry_price: '100', current_mark: '102', unrealized_pnl: '4', leverage: '2',
+  entered_at: iso(-3600000), mark_observed_at: iso(-1000), mark_expires_at: iso(600000),
+  financials: { position_notional_usdt: '204', margin_used_usdt: '102', estimated_net_pnl_usdt: 4 },
+  protection: { status: 'PROTECTED', active_stop: '96' },
+});
+
+function activity(overrides = {}) {
+  return {
+    version: 'live-research-activity-v1', mode: 'bybit_live', read_only: true,
+    availability: 'CURRENT', served_at: iso(0), expires_at: iso(300000), next_assessment_at: iso(180000),
+    note: 'Waiting for new worker activity.', events: [], ...overrides,
+  };
+}
+
+async function setup(page, count, fetchActivity, configuration = {}) {
+  const errors = [];
+  const terminalRequests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/radio-navigation.js') return route.fulfill({ body: '' });
+    if (url.hostname === '127.0.0.1') return route.continue();
+    if (url.href === endpoint) {
+      terminalRequests.push(route.request().method());
+      const result = fetchActivity();
+      return typeof result === 'number' ? route.fulfill({ status: result }) : route.fulfill({ json: result });
+    }
+    if (url.href === 'https://v4.rrr.trading/v4/live') {
+      return route.fulfill({ json: {
+        version: 'live-read-api-v1', mode: 'bybit_live', served_at: iso(0),
+        position_limit: configuration.limit ?? 7,
+        open_positions: { availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', verified_inventory: true,
+          expires_at: iso(600000), as_of: iso(-1000),
+          items: ['BTC', 'ETH', 'SOL', 'XRP', 'ONDO', 'BNB'].slice(0, count).map(position),
+          ...configuration.inventory?.() },
+        completed_trades: { availability: 'AVAILABLE', items: [] },
+      } });
+    }
+    if (url.href === 'https://v4.rrr.trading/v4/live/charts') {
+      return route.fulfill({ json: { version: 'live-position-charts-v1', mode: 'bybit_live', items: [] } });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  return { errors, terminalRequests };
+}
+
+const bounds = async node => {
+  const box = await node.boundingBox();
+  expect(box).not.toBeNull();
+  return box;
+};
+const near = (a, b) => expect(Math.abs(a - b)).toBeLessThan(2);
+
+for (const count of [0, 1, 2, 6]) {
+  test(`Open Positions lays out ${count} live positions on desktop and mobile`, async ({ page }) => {
+    const { errors, terminalRequests } = await setup(page, count, () => activity({ events: [
+      { at: iso(-10000), category: 'DISCOVERY', message: 'Market discovery evaluated a pool of 42 instruments.' },
+      { at: iso(-10000), category: 'MOMENTUM', message: 'Measured momentum across 18 instruments.' },
+      { at: iso(-10000), category: 'BREAKOUT', message: 'Reviewed closed candles for breakout levels on 15 instruments.' },
+      { at: iso(-10000), category: 'RANKING', message: 'Ranked 12 candidates by entry setup quality.' },
+      { at: iso(-10000), category: 'SOL', message: 'SOL returned NO TRADE for 2 assessments.' },
+    ] }));
+    const grid = page.locator('#home-position-list');
+    const positions = grid.locator('.home-position');
+    const terminal = grid.getByRole('article', { name: 'LIVE AI RESEARCH TERMINAL' });
+    await expect(positions).toHaveCount(count);
+    await expect(terminal).toBeVisible();
+    await expect(terminal.getByRole('status')).toHaveText('LIVE');
+    await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
+    const card = await bounds(terminal);
+    if (count === 0) await expect(grid).toContainText('No Open Bybit Positions');
+    if (count % 2 === 0) {
+      const panel = await bounds(grid);
+      near(panel.x + panel.width / 2, card.x + card.width / 2);
+    }
+    if (count >= 1) {
+      const left = await bounds(positions.first());
+      near(left.width, card.width);
+      near(left.height, card.height);
+      if (count === 1) {
+        expect(card.x).toBeGreaterThan(left.x);
+        near(left.y, card.y);
+        await positions.first().locator('summary').click();
+        near((await bounds(positions.first())).height, (await bounds(terminal)).height);
+        await positions.first().locator('summary').click();
+        await page.locator('#home-demo-positions').screenshot({ path: '.runtime/home-research-desktop.png' });
+      }
+    }
+    if (count > 1) {
+      const peers = await Promise.all(Array.from({ length: count }, (_, index) => bounds(positions.nth(index))));
+      near(peers[0].y, peers[1].y);
+      near(peers[0].width, peers[1].width);
+      for (let index = 2; index < peers.length; index++) {
+        near(peers[index].x, peers[index % 2].x);
+        expect(peers[index].y).toBeGreaterThan(peers[index - 2].y);
+      }
+      expect(card.y).toBeGreaterThan(peers.at(-1).y);
+    }
+    expect(terminalRequests).toEqual(['GET']);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const visible = grid.locator('.home-position, .home-research-terminal:visible');
+    const cards = await Promise.all((await visible.all()).map(bounds));
+    for (let index = 1; index < cards.length; index++) {
+      near(cards[index].x, cards[0].x);
+      near(cards[index].width, cards[0].width);
+      expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
+    }
+    expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+    if (count === 1) {
+      near(cards[0].height, cards[1].height);
+      await page.locator('#home-demo-positions').screenshot({ path: '.runtime/home-research-mobile.png' });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('terminal deduplicates, follows new activity, respects reading position and survives failure', async ({ page }) => {
+  await page.clock.install();
+  const firstAt = iso(-120000);
+  const event = (index, at) => ({ at, category: 'TECHNICAL', message: `Saved technical evidence for fixture ${index} during the assessment window.` });
+  const initial = Array.from({ length: 18 }, (_, index) => event(index, firstAt));
+  const html = '<img src=x onerror=alert(1)>';
+  let reply = activity({ events: [ ...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
+    { at: firstAt, category: 'DECISION', message: html } ] });
+  const { errors, terminalRequests } = await setup(page, 1, () => reply);
+  const terminal = page.locator('#home-research-terminal');
+  const status = terminal.getByRole('status');
+  const entries = terminal.locator('li');
+  const viewport = terminal.getByRole('region');
+  const bottom = () => viewport.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
+  await expect(status).toHaveText('LIVE');
+  await expect(terminal).toContainText('Waiting for the next scheduled assessment window');
+  await expect(entries).toHaveCount(19);
+  await expect(terminal).toContainText(html);
+  await expect(terminal.locator('img')).toHaveCount(0);
+  await expect(terminal).not.toContainText('private-reason');
+  await expect.poll(bottom).toBeLessThan(2);
+  await viewport.evaluate(node => {
+    const nativeScroll = node.scrollTo.bind(node);
+    node.scrollTo = options => {
+      node.dataset.lastScrollBehavior = options.behavior;
+      nativeScroll(options);
+    };
+  });
+
+  reply = activity({ events: Array.from({ length: 15 }, (_, index) => event(index + 18, iso(-60000))) });
+  await page.clock.fastForward(30001);
+  await expect(entries).toHaveCount(32);
+  await expect(viewport).toHaveAttribute('data-last-scroll-behavior', 'smooth');
+  await expect.poll(bottom).toBeLessThan(2);
+  await viewport.evaluate(node => { node.scrollTop = 100; });
+  reply = activity({ events: [...reply.events, event(33, iso(-30000))] });
+  await page.clock.fastForward(30001);
+  await expect(entries.last()).toContainText('fixture 33');
+  await expect.poll(bottom).toBeGreaterThan(24);
+
+  reply = activity({ expires_at: iso(1000), events: reply.events });
+  await page.clock.fastForward(30001);
+  await expect(status).toHaveText('LIVE');
+  await page.clock.fastForward(1200);
+  await expect(status).toHaveText('STALE');
+  await expect(entries).toHaveCount(32);
+
+  reply = 503;
+  await page.clock.fastForward(30000);
+  await expect(status).toHaveText('UNAVAILABLE');
+  await expect(terminal).toContainText('Showing last recorded events');
+  await expect(entries).toHaveCount(32);
+  await expect(page.locator('#home-position-list .home-position')).toHaveCount(1);
+
+  reply = activity({ events: [event(34, iso(-20000))] });
+  await page.clock.fastForward(60001);
+  await expect(status).toHaveText('LIVE');
+  await expect(entries.last()).toContainText('fixture 34');
+  expect(terminalRequests).toEqual(Array(6).fill('GET'));
+  expect(errors).toEqual([]);
+});
+
+test('terminal follows verified fills and closures without recreating its history', async ({ page }) => {
+  await page.clock.install();
+  let observed = Date.now() - 20000;
+  let inventory = [position('BTC', 0)];
+  const configuration = { limit: 3, inventory: () => ({
+    as_of: new Date(observed).toISOString(), items: inventory,
+  }) };
+  const history = Array.from({ length: 16 }, (_, index) => ({
+    at: iso(-60000), category: 'RANKING', message: `Saved candidate ranking from the assessment window, record ${index}.`,
+  }));
+  const { errors, terminalRequests } = await setup(page, 1, () => activity({ events: history }), configuration);
+  const grid = page.locator('#home-position-list');
+  const terminal = grid.locator('.home-research-terminal');
+  const viewport = terminal.getByRole('region');
+  const notice = terminal.getByText('TRADE EXECUTED');
+  const cards = grid.locator('.home-position');
+  const refresh = () => page.evaluate(() => window.refreshV4Overview());
+  await expect(terminal.locator('li')).toHaveCount(16);
+  await viewport.evaluate(node => {
+    node.scrollTop = 120;
+    window.originalTerminal = node.closest('.home-research-terminal');
+  });
+  const oldScroll = await viewport.evaluate(node => node.scrollTop);
+  expect(oldScroll).toBeGreaterThan(0);
+  const add = (symbol, authority) => {
+    observed += 2000;
+    inventory = [...inventory, {
+      ...position(symbol, inventory.length),
+      entry_authority: authority,
+      entered_at: new Date(observed - 1000).toISOString(),
+    }];
+  };
+  add('ETH', 'SOL');
+  await refresh();
+  await expect(notice).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  await page.clock.fastForward(1500);
+  await expect(cards).toHaveCount(2);
+  await expect(notice).toBeHidden();
+  await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
+  await expect.poll(() => terminal.evaluate(node => node.getAnimations().length)).toBe(0);
+  const width = await bounds(grid);
+  const moved = await bounds(terminal);
+  near(moved.x + moved.width / 2, width.x + width.width / 2);
+  expect(await viewport.evaluate(node => node.scrollTop)).toBe(oldScroll);
+  expect(await page.evaluate(() => document.querySelector('#home-research-terminal') === window.originalTerminal)).toBeTruthy();
+  expect(terminalRequests).toEqual(['GET']);
+
+  add('SOL', 'SOL');
+  await refresh();
+  await expect(notice).toBeVisible();
+  await page.clock.fastForward(1500);
+  await expect(cards).toHaveCount(3);
+  await expect(terminal).toBeHidden();
+  await expect(terminal).toHaveCount(1);
+  await expect(terminal.locator('li')).toHaveCount(16);
+  const last = await bounds(cards.last());
+  near(last.x + last.width / 2, width.x + width.width / 2);
+
+  observed += 2000;
+  inventory = inventory.slice(0, 1);
+  await refresh();
+  await expect(cards).toHaveCount(1);
+  await expect(terminal).toBeVisible();
+  await expect(notice).toBeHidden();
+  await expect(terminal.locator('li')).toHaveCount(16);
+  await expect.poll(() => terminalRequests).toEqual(['GET', 'GET']);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  add('ONDO', 'MANUAL');
+  await refresh();
+  await expect(notice).toBeVisible();
+  await page.clock.fastForward(1500);
+  await expect(cards).toHaveCount(2);
+  expect(await terminal.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('#home-research-terminal') === window.originalTerminal)).toBeTruthy();
+  expect(terminalRequests).toEqual(['GET', 'GET']);
+  expect(errors).toEqual([]);
+});
+
+test('terminal visibility tracks configured capacity changes without a position change', async ({ page }) => {
+  await page.clock.install();
+  const configuration = { limit: 2 };
+  const { terminalRequests, errors } = await setup(page, 2, () => activity(), configuration);
+  const grid = page.locator('#home-position-list');
+  const terminal = grid.locator('.home-research-terminal');
+  await expect(grid.locator('.home-position')).toHaveCount(2);
+  await expect(terminal).toBeHidden();
+  await page.clock.fastForward(31000);
+  expect(terminalRequests).toEqual([]);
+  configuration.limit = 4;
+  await page.evaluate(() => window.refreshV4Overview());
+  await expect(terminal).toBeVisible();
+  await expect(terminal.getByRole('status')).toHaveText('LIVE');
+  expect(terminalRequests).toEqual(['GET']);
+  configuration.limit = 2;
+  await page.evaluate(() => window.refreshV4Overview());
+  await expect(terminal).toBeHidden();
+  await expect(grid.locator('.home-position')).toHaveCount(2);
+  expect(terminalRequests).toEqual(['GET']);
+  expect(errors).toEqual([]);
+});

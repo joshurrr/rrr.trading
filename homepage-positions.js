@@ -31,6 +31,8 @@
     last_attempted_refresh:null,last_successful_refresh:null,actual_interval_ms:null,request_duration_ms:null,consecutive_failures:0};
   let signature='', latestData=null, latestDiagnostics={}, chartPending=false, sortBy='pnl';
   let latestRetainedPositions=null;
+  let verifiedInventory=null, entryNoticeTimer=null;
+  let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
   const chartRows=new Map();
   const positionKey=p=>JSON.stringify([p.position_id??p.id,p.symbol]);
@@ -142,6 +144,15 @@
     const note=el('small',historyNote+' · '+currentNote+refreshNote,'home-chart-note');
     const wrap=el('div',undefined,'home-chart-section');wrap.append(block,note);return wrap;
   }
+  function animateFromSlot(node, previousSlot, entering) {
+    const next=node.getBoundingClientRect();
+    const x=previousSlot.left-next.left, y=previousSlot.top-next.top;
+    if(!entering&&Math.abs(x)<1&&Math.abs(y)<1)return;
+    node.animate(
+      [{transform:`translate(${x}px,${y}px)`,opacity:entering ? 0.35 : 0.85},{transform:'none',opacity:1}],
+      {duration:260,easing:'ease-out'}
+    );
+  }
   function render(data,loading=false,diagnostics={}) {
     latestData=data;
     const source=latestRetainedPositions??data?.open_positions, wallet=data?.wallet;
@@ -153,23 +164,78 @@
       items?.some(p=>!p || typeof p!=='object' || Array.isArray(p) || (p.mode && p.mode!==data.mode));
     const valuations=invalid?[]:items?.map(financial)||[];
     if(!invalid && items?.length && !latestRetainedPositions)requestCharts(items);
-    const key=JSON.stringify([data,latestRetainedPositions,loading,diagnostics.display,diagnostics.state,valuations.map(f=>f.fresh),expired(wallet?.valuation_expires_at),expired(source?.expires_at),
+    const key=JSON.stringify([data?.version,data?.mode,data?.position_limit,source,wallet?.as_of,wallet?.availability,
+      loading,diagnostics.display,diagnostics.state,valuations.map(f=>f.fresh),expired(wallet?.valuation_expires_at),expired(source?.expires_at),
       [...chartRows.values()].map(row=>expired(row.expires_at)),Math.floor(sourceNow()/60000)]);
-    if(signature===key)return;signature=key;
+    if(signature===key||entryNoticeTimer!==null)return;
     const unverifiedZero=live&&items?.length===0&&source?.verified_inventory!==true;
     const state=invalid || !items || availability(source)==='UNAVAILABLE' || unverifiedZero?'UNAVAILABLE':
       latestRetainedPositions||diagnostics.display==='RETAINED'||(live&&expired(source.expires_at))?'STALE':source.inventory_availability==='AVAILABLE'?'AVAILABLE':availability(source);
     const badgeState=state==='AVAILABLE'&&(valuations.some(f=>!f.fresh)||expired(wallet?.valuation_expires_at)||availability(wallet)==='STALE')?'STALE VALUATION':state;
-    const stateNode=$('home-positions-state');stateNode.textContent=loading?'LOADING':badgeState;stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
+    const stateNode=$('home-positions-state');
     $('home-position-time').textContent='Source: '+date(invalid?null:wallet?.as_of)+' · API read: '+date(invalid?null:data.served_at)+(state==='STALE'?' · STALE / historical positions':'');
-    const list=$('home-position-list'), expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));list.replaceChildren();
+    const list=$('home-position-list'), terminal=$('home-research-terminal'), notice=$('home-terminal-executed');
+    const availableInventory=live&&!loading&&!invalid&&items&&source.verified_inventory===true&&
+      state==='AVAILABLE'&&diagnostics.display!=='RETAINED';
+    const observed=availableInventory?stamp(source.as_of):null;
+    if(observed!==null&&observed<=sourceNow()&&(!verifiedInventory||observed>verifiedInventory.at)){
+      const previous=verifiedInventory;
+      verifiedInventory={at:observed,keys:new Set(items.map(positionKey))};
+      if(previous&&terminal&&!terminal.hidden&&notice){
+        const entries=items.filter(position=>{
+          const entered=stamp(position.entered_at);
+          return position.position_type==='BYBIT_LIVE'&&['SOL','MANUAL'].includes(position.entry_authority)&&
+            entered!==null&&previous.at<entered&&entered<=observed&&!previous.keys.has(positionKey(position));
+        });
+        if(entries.length){
+          newEntryKeys=new Set(entries.map(positionKey));
+          notice.hidden=false;
+          entryNoticeTimer=setTimeout(()=>{
+            notice.hidden=true;
+            entryNoticeTimer=null;
+            signature='';
+            renderView(latestData,false,latestDiagnostics);
+          },1400);
+          return;
+        }
+      }
+    }
+    signature=key;
+    stateNode.textContent=loading?'LOADING':badgeState;
+    stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
+    const animate=terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const previousSlot=animate?terminal.getBoundingClientRect():null;
+    const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
+    const positionLimit=data?.position_limit;
+    const showTerminal=!loading&&live&&state!=='UNAVAILABLE'&&Number.isInteger(positionLimit)&&items.length<positionLimit;
+    list.dataset.layout=showTerminal&&items.length?'with-research':'positions';
+    if(terminal) {
+      if(terminal.hidden===showTerminal)terminal.hidden=!showTerminal;
+      terminal.classList.toggle('home-grid-centred',showTerminal&&items.length%2===0);
+    }
+    // Keep the terminal mounted when financial snapshots refresh the position cards.
+    for(const child of [...list.children])if(child!==terminal)child.remove();
+    const cards=document.createDocumentFragment();
+    const newCards=[];
+    function placeCards(){
+      if(!showTerminal&&items?.length%2===1&&cards.lastElementChild?.classList.contains('home-position')){
+        cards.lastElementChild.classList.add('home-grid-centred');
+      }
+      list.insertBefore(cards,terminal);
+      if(previousSlot){
+        for(const node of newCards)animateFromSlot(node,previousSlot,true);
+        if(showTerminal)animateFromSlot(terminal,previousSlot,false);
+      }
+      newEntryKeys.clear();
+    }
     if(state==='UNAVAILABLE' || !items.length){
-      list.append(el('p',loading?'Loading positions…':state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · Last saved snapshot recorded zero positions. Current positions unknown.':live?'No Open Bybit Positions':'No Open Demo Positions','home-position-empty'));return;
+      cards.append(el('p',loading?'Loading positions…':state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · Last saved snapshot recorded zero positions. Current positions unknown.':live?'No Open Bybit Positions':'No Open Demo Positions','home-position-empty'));placeCards();return;
     }
     const sorted=items.map((p,i)=>({p,f:valuations[i]})).sort((a,b)=>{const value=({p,f})=>sortBy==='size'?f.size:sortBy==='newest'||sortBy==='oldest'?stamp(p.entered_at):f.pnl;const va=value(a),vb=value(b),ascending=sortBy==='loss'||sortBy==='oldest';return va===null?1:vb===null?-1:ascending?va-vb:vb-va;});
     for(const {p,f} of sorted){
       const {fresh}=f;
       const card=el('article',undefined,'home-position');card.dataset.positionKey=p.id||p.symbol;
+      if(newEntryKeys.has(positionKey(p)))newCards.push(card);
       const head=el('div',undefined,'home-position-identity');
       const symbol=text(p.symbol), base=/^[A-Z0-9]{1,40}$/.test(symbol)?symbol.replace(/USDT$/,''):null;
       card.setAttribute('role','group');
@@ -256,8 +322,9 @@
       const reviewed=el('p','Last reviewed: '+(recordedReview?date(reviewedAt)+' · '+age(reviewedAt)+' ago':'—'),'home-position-reviewed');
       extra.append(reviewNote,stopLine,values,el('p','Detailed stop estimate above is gross, before fees and slippage. The net estimate uses recorded fees and assumes execution at the stop; slippage can cause losses.','home-protection-note'),reviewed);
       // Estimates are supplied by the read-only projection; the account ledger is unchanged.
-      card.append(head,details,miniChart(p,f,validStop?active:null,lastStop),summary,extra,updated);list.append(card);
+      card.append(head,details,miniChart(p,f,validStop?active:null,lastStop),summary,extra,updated);cards.append(card);
     }
+    placeCards();
   }
   function renderView(data,loading=false,diagnostics={},retainedPositions=latestRetainedPositions) {
     latestRetainedPositions=retainedPositions;

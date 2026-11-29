@@ -28,7 +28,8 @@
 
 <link rel="stylesheet" href="/v4-overview.css?v=20261019.overview-briefing">
 <script src="/asset-carousel.js?v=20261019.v4-rows" defer></script>
-<script src="/homepage-positions.js?v=20261128.verified-bybit-inventory" defer></script>
+<script src="/homepage-positions.js?v=20261130.research-terminal" defer></script>
+<script src="/homepage-research-terminal.js?v=20261130.research-terminal" defer></script>
 <script src="/public-financial-snapshot.js?v=20261128.verified-bybit-inventory" defer></script>
 <script src="/homepage-redesign-dashboard.js?v=20261130.banner-clock" defer></script>
 <script src="/homepage-performance.js?v=20261128.verified-bybit-inventory" defer></script>
@@ -50,8 +51,8 @@
 <link rel="stylesheet" href="/site-footer.css?v=20261112.network-research">
 <link rel="stylesheet" href="/homepage-trade-history.css?v=20261030.bounded-history1">
 <link rel="stylesheet" href="/homepage-performance.css?v=20261115.win-rate">
-<link rel="stylesheet" href="/homepage-layout.css?v=20261115.card-titles">
-<link rel="stylesheet" href="/homepage-positions.css?v=20261115.card-title-alignment">
+<link rel="stylesheet" href="/homepage-layout.css?v=20261130.position-grid">
+<link rel="stylesheet" href="/homepage-positions.css?v=20261130.research-terminal">
 <link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261130.banner-clock">
 <script type="application/ld+json">
 {
@@ -116,7 +117,16 @@
 <section id="home-demo-positions" aria-labelledby="home-positions-title">
 <div class="home-positions-heading"><h2 id="home-positions-title" class="home-section-heading">Open Positions</h2><span class="v4-state" id="home-positions-state">LOADING</span></div>
 <p id="home-position-time">Last updated: unavailable.</p>
-<div id="home-position-list"><p>Loading Bybit positions…</p></div>
+<div id="home-position-list"><p class="home-position-empty">Loading Bybit positions…</p>
+<article id="home-research-terminal" class="home-research-terminal" aria-labelledby="home-terminal-title" data-state="CONNECTING" hidden>
+<div class="home-terminal-header"><h3 id="home-terminal-title">LIVE AI RESEARCH TERMINAL</h3><span id="home-terminal-executed" class="home-terminal-executed" role="status" hidden>TRADE EXECUTED</span><span class="home-terminal-status" role="status">CONNECTING</span></div>
+<div class="home-terminal-viewport" tabindex="0" role="region" aria-label="Recorded research activity in Brisbane time">
+<ol class="home-terminal-events"></ol>
+<p class="home-terminal-empty">No recorded activity to display.</p>
+</div>
+<div class="home-terminal-footer"><span class="home-terminal-cursor" aria-hidden="true"></span><span class="home-terminal-note">Connecting to worker telemetry.</span></div>
+</article>
+</div>
 </section>
 </div></section>
 <section id="home-closed-trades" aria-labelledby="home-closed-trades-title"><h3 id="home-closed-trades-title">Closed Trades — Last 24 Hours</h3><p id="home-closed-summary">Trades Closed: Unavailable | Net P/L: Unavailable</p><div class="closed-trades-scroll" role="region" aria-label="Closed trades in the last 24 hours" tabindex="0"><table><thead><tr><th scope="col">Asset/pair</th><th scope="col">Side</th><th scope="col">Entry price</th><th scope="col">Exit price</th><th scope="col">Entered (AEST)</th><th scope="col">Duration</th><th scope="col">Close time (AEST)</th><th scope="col">Net realised P/L (USDT)</th><th scope="col">Close reason</th><th scope="col">Entry fee (USDT)</th><th scope="col">Exit fee (USDT)</th></tr></thead><tbody id="home-closed-trades-body"></tbody></table></div><p id="home-closed-trades-state" role="status" aria-live="polite">History unavailable</p></section>
