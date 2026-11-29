@@ -140,7 +140,7 @@
     if(all(changes,'positive')){
       if(all(directions,'positive'))return ['positive','Buying pressure building','Gains are widespread and momentum is strengthening.'];
       if(all(directions,'negative'))return ['mixed','Selling pressure easing','Declines still dominate, but momentum is improving.'];
-      return ['mixed','Momentum recovering',directions.includes('negative')
+      return ['mixed','Momentum Recovering, LONG TIME',directions.includes('negative')
         ?'Market momentum is improving, although some timeframes remain bearish.'
         :'Market momentum is improving while participation remains uneven.'];
     }

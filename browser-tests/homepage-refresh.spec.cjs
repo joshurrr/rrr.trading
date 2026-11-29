@@ -20,7 +20,7 @@ test('breadth rows distinguish participation, median return and paired momentum'
       improving_pct:changes[i]>0?75:changes[i]<0?25:50,deteriorating_pct:changes[i]<0?75:changes[i]>0?25:50};
    });
    window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{
-    data:{version:'paper-read-api-v1',mode:'paper',served_at:iso(close+60_000),overview:{crypto_breadth}},
+    data:{version:'live-read-api-v1',mode:'bybit_live',served_at:iso(close+60_000),overview:{crypto_breadth}},
     diagnostics:{estimated_server_time_ms:close+offset}}}));
   };
   window.deliverBreadth(60_000);
@@ -48,7 +48,7 @@ test('breadth rows distinguish participation, median return and paired momentum'
  for(const [directions,changes,headline,tone] of [
   [up,up,'Buying pressure building','positive'],
   [down,down,'Selling pressure building','negative'],
-  [split,up,'Momentum recovering','mixed'],
+  [split,up,'Momentum Recovering, LONG TIME','mixed'],
   [down,up,'Selling pressure easing','mixed'],
   [up,down,'Rally losing momentum','mixed'],
   [split,[1,1,0,-1],'Recovery attempt','mixed'],
