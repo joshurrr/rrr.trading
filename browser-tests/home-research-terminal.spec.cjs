@@ -71,9 +71,10 @@ for (const count of [0, 1, 2, 6]) {
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
-    const terminal = grid.getByRole('article', { name: 'RESEARCHING NEXT POSITION' });
+    const terminal = grid.getByRole('article', { name: 'RESEARCHING NEXT TRADE' });
     await expect(positions).toHaveCount(count);
     await expect(terminal).toBeVisible();
+    expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
     await expect(terminal.locator('[data-category="SOL"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('No AI entry assessments were recorded in this window.');

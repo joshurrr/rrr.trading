@@ -156,7 +156,7 @@
   font:12px/1.55 ui-monospace,Consolas,"Liberation Mono",monospace;
 }
 #home .home-terminal-header { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding-bottom:10px; border-bottom:1px solid #174254; }
-#home #v4-overview .home-terminal-header h3 { margin:0; color:#adecf8; font:700 13px/1.3 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
+#home #v4-overview .home-terminal-header h3 { margin:0; color:#adecf8; font:700 clamp(16px,10cqi,22px)/1.2 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
 #home .home-terminal-executed { position:absolute; z-index:1; inset-inline-end:0; top:0; background:#0c2827; color:#54f0b7; border:1px solid #208966; border-radius:4px; padding:1px 5px; font-size:10px; font-weight:700; white-space:nowrap; }
 #home .home-terminal-status { color:#a4b7c6; font-size:10px; font-weight:700; white-space:nowrap; }
 #home .home-terminal-status::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
