@@ -80,7 +80,7 @@ const updateSession = () => {
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = openSessions(now).map(({market}) => market);
-  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'Markets closed';
+  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'All Markets Closed - Derivatives are flapping in the wind';
   if (marketStatus.textContent !== status) marketStatus.textContent = status;
 };
 // Align every page to the same UTC minute boundary rather than page-load time.
