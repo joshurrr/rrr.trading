@@ -25,7 +25,7 @@ const assetLinks = [
 ];
 mount.innerHTML = `<a class="skip" href="${document.getElementById('overview-main') ? '#overview-main' : '#main'}">Skip to content</a><header class="site-header shell">
 <a class="brand" href="https://rrr.trading/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
-<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><small id="radio-status" class="visually-hidden" role="status">Press play to listen.</small><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i>Live trading music</span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading crypto session…</p></div><div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
+<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><small id="radio-status" class="visually-hidden" role="status">Press play to listen.</small><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i>Live trading music</span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p><div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
 mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode => {
   const link = `<a class="mode-button" href="${mode.href}" data-page="${mode.key}">${mode.key === 'home' ? '<span class="live-dot" aria-hidden="true"></span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${mode.icon}</svg>`}<span>${mode.label}</span></a>`;
   if (['intelligence','v4-trading'].includes(mode.key)) return `<div class="intelligence-navigation"><button type="button" class="mode-button" data-page="${mode.key}" aria-expanded="false" aria-controls="${mode.key}-shortcuts">${link.slice(link.indexOf('<svg'),link.lastIndexOf('</a>'))} <span aria-hidden="true">▾</span></button><div id="${mode.key}-shortcuts" class="intelligence-shortcuts" hidden>${(mode.key === 'intelligence' ? analysisLinks : assetLinks).map(item => `<a href="https://rrr.trading${item.href}">${item.label}</a>`).join('')}</div></div>`;
@@ -47,11 +47,11 @@ mount.querySelectorAll('.intelligence-navigation').forEach(nav => {
 // Regular cash-equity hours for Tokyo, London and New York, in local minutes
 // since midnight. Exchange holidays and special hours are outside this schedule.
 const sessions = [
-  ['ASIA', 'ASIAN SESSION', 'Asia/Tokyo', [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]]],
-  ['EUROPE', 'EUROPEAN SESSION', 'Europe/London', [[8 * 60, 16 * 60 + 30]]],
-  ['US', 'US SESSION', 'America/New_York', [[9 * 60 + 30, 16 * 60]]],
-].map(([region, label, timeZone, windows]) => ({
-  region, label, windows,
+  ['ASIA', 'ASIAN SESSION', 'Asian', 'Asia/Tokyo', [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]]],
+  ['EUROPE', 'EUROPEAN SESSION', 'European', 'Europe/London', [[8 * 60, 16 * 60 + 30]]],
+  ['US', 'US SESSION', 'US', 'America/New_York', [[9 * 60 + 30, 16 * 60]]],
+].map(([region, label, market, timeZone, windows]) => ({
+  region, label, market, windows,
   clock: new Intl.DateTimeFormat('en-US', {
     timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }),
@@ -65,8 +65,24 @@ const openSessions = now => sessions.filter(({clock, windows}) => {
 const activeSessions = (now = new Date()) => openSessions(now).map(({region}) => region);
 // During overlaps, show the later regional session (US, then Europe, then Asia).
 const sessionName = (now = new Date()) => openSessions(now).at(-1)?.label ?? 'MARKETS CLOSED';
-const dayClock=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Brisbane',weekday:'long'});
-const updateSession=()=>{const now=new Date();const title=dayClock.format(now).toUpperCase()+' – '+sessionName(now);const heading=mount.querySelector('.header-session-title');if(heading.textContent!==title)heading.textContent=title;};
+const brisbaneClock = new Intl.DateTimeFormat('en-AU', {
+  timeZone: 'Australia/Brisbane', weekday: 'long', day: '2-digit', month: 'short',
+  hour: '2-digit', minute: '2-digit', hour12: true,
+});
+const heading = mount.querySelector('.header-session-title');
+const marketStatus = mount.querySelector('#header-market-status');
+const updateSession = () => {
+  const now = new Date();
+  const {weekday, day, month, hour, minute, dayPeriod} = Object.fromEntries(
+    brisbaneClock.formatToParts(now).map(({type, value}) => [type, value])
+  );
+  const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()} AEST`;
+  if (heading.textContent !== title) heading.textContent = title;
+
+  const openMarkets = openSessions(now).map(({market}) => market);
+  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'Markets closed';
+  if (marketStatus.textContent !== status) marketStatus.textContent = status;
+};
 // Align every page to the same UTC minute boundary rather than page-load time.
 const tick=()=>{updateSession();setTimeout(tick,60000-Date.now()%60000);};
 tick();

@@ -369,8 +369,11 @@
     if(timestampNode)timestampNode.textContent=updated+(retained?' · Refresh failed · Showing last received data':'');
     if(pulse)renderPulse(daily,intraday);
   }
-  function setHeaderStatus(text){const headerDocument=document.documentElement.classList.contains('radio-framed')?window.parent.document:document;const label=headerDocument.querySelector('.header-target-label');for(const selector of ['#header-assets','.header-commentary']){const obsolete=headerDocument.querySelector(selector);if(obsolete){obsolete.hidden=true;obsolete.style.display='none';}}if(label)label.textContent='';let headerStatus=headerDocument.getElementById('header-system-status');if(!headerStatus){headerStatus=node('span');headerStatus.id='header-system-status';headerDocument.querySelector('.header-targets')?.append(headerStatus);}headerStatus.replaceChildren(Object.assign(node('span','●'),{style:'color:#ff365f'}),document.createTextNode(' '+text));const timestamp=timestampNode;if(timestamp&&!timestamp.classList.contains('header-market-updated')){timestamp.classList.add('header-market-updated');headerStatus.after(timestamp);}}
+  const headerDocument=document.documentElement.classList.contains('radio-framed')?window.parent.document:document;
+  for(const selector of ['.header-targets','.header-commentary']){
+    const element=headerDocument.querySelector(`[data-site-header] ${selector}`);
+    if(element)element.style.display='none';
+  }
   window.addEventListener('rrr-v4-home-position-snapshot',event=>render(event.detail));
-  setHeaderStatus('LIVE AI MONITORING 24/7');
   render(null);
 })();

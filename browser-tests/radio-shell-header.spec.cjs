@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
+test.use({ timezoneId: 'America/Los_Angeles' });
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -49,42 +51,55 @@ for (const width of [701, 1440]) {
   });
 }
 
-test('hero reflects regular market sessions on the Brisbane clock', async ({ page }) => {
+test('hero shows the Brisbane clock and regular market sessions on separate lines', async ({ page }) => {
   const cases = [
-    ['2026-11-15T07:52:00+10:00', 'SUNDAY – MARKETS CLOSED'],
-    ['2026-11-15T10:11:00+10:00', 'SUNDAY – MARKETS CLOSED'],
-    ['2026-11-14T06:59:59+10:00', 'SATURDAY – US SESSION'],
-    ['2026-11-14T07:00:00+10:00', 'SATURDAY – MARKETS CLOSED'],
-    ['2026-11-16T07:00:00+10:00', 'MONDAY – MARKETS CLOSED'],
-    ['2026-11-16T10:00:00+10:00', 'MONDAY – ASIAN SESSION'],
-    ['2026-11-16T12:30:00+10:00', 'MONDAY – MARKETS CLOSED'],
-    ['2026-11-16T13:30:00+10:00', 'MONDAY – ASIAN SESSION'],
-    ['2026-11-16T18:00:00+10:00', 'MONDAY – EUROPEAN SESSION'],
-    ['2026-11-16T23:30:00+10:00', 'MONDAY – EUROPEAN SESSION'],
-    ['2026-11-17T00:30:00+10:00', 'TUESDAY – US SESSION'],
+    ['2026-11-15T07:52:00+10:00', 'SUNDAY - 15 NOV 07:52am', 'Markets closed'],
+    ['2026-11-15T10:11:00+10:00', 'SUNDAY - 15 NOV 10:11am', 'Markets closed'],
+    ['2026-11-14T06:59:59+10:00', 'SATURDAY - 14 NOV 06:59am', 'US markets open'],
+    ['2026-11-14T07:00:00+10:00', 'SATURDAY - 14 NOV 07:00am', 'Markets closed'],
+    ['2026-11-16T07:00:00+10:00', 'MONDAY - 16 NOV 07:00am', 'Markets closed'],
+    ['2026-11-16T10:00:00+10:00', 'MONDAY - 16 NOV 10:00am', 'Asian markets open'],
+    ['2026-11-16T12:30:00+10:00', 'MONDAY - 16 NOV 12:30pm', 'Markets closed'],
+    ['2026-11-16T13:30:00+10:00', 'MONDAY - 16 NOV 01:30pm', 'Asian markets open'],
+    ['2026-11-16T18:00:00+10:00', 'MONDAY - 16 NOV 06:00pm', 'European markets open'],
+    ['2026-11-16T23:30:00+10:00', 'MONDAY - 16 NOV 11:30pm', 'European markets open'],
+    ['2026-11-17T00:30:00+10:00', 'TUESDAY - 17 NOV 12:30am', 'European and US markets open'],
     // Friday close moves one Brisbane hour when US daylight saving starts.
-    ['2026-03-07T06:30:00+10:00', 'SATURDAY – US SESSION'],
-    ['2026-03-14T06:30:00+10:00', 'SATURDAY – MARKETS CLOSED'],
+    ['2026-03-07T06:30:00+10:00', 'SATURDAY - 07 MAR 06:30am', 'US markets open'],
+    ['2026-03-14T06:30:00+10:00', 'SATURDAY - 14 MAR 06:30am', 'Markets closed'],
     // The Brisbane opening hour also shifts across the November transition.
-    ['2026-10-30T23:30:00+10:00', 'FRIDAY – US SESSION'],
-    ['2026-11-02T23:30:00+10:00', 'MONDAY – EUROPEAN SESSION'],
+    ['2026-10-30T23:30:00+10:00', 'FRIDAY - 30 OCT 11:30pm', 'European and US markets open'],
+    ['2026-11-02T23:30:00+10:00', 'MONDAY - 02 NOV 11:30pm', 'European markets open'],
+    ['2026-11-30T01:46:00+10:00', 'MONDAY - 30 NOV 01:46am', 'Markets closed'],
   ];
 
   await page.clock.install({ time: new Date('2026-11-15T07:51:00+10:00') });
   await page.clock.pauseAt(new Date(cases[0][0]));
   await page.goto('https://rrr.trading/radio-shell.html?route=/');
   const heading = page.locator('.header-session-title:visible');
-  await expect(page.locator('#header-system-status')).toContainText('LIVE AI MONITORING 24/7');
-  for (const [time, expected] of cases) {
+  const marketStatus = page.locator('#header-market-status');
+  await expect(page.locator('.header-targets')).toBeHidden();
+  await expect(page.frameLocator('#page-content').locator('.home-market-strip #home-market-updated')).toBeVisible();
+  for (const [time, clock, markets] of cases) {
     await page.clock.setSystemTime(new Date(time));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(heading, time).toHaveText(expected);
+    await expect(heading, time).toHaveText(`ITS ${clock} AEST`);
+    await expect(marketStatus, time).toHaveText(markets);
   }
+
   await page.clock.setSystemTime(new Date('2026-11-14T06:59:00+10:00'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(heading).toHaveText('SATURDAY – US SESSION');
+  await expect(marketStatus).toHaveText('US markets open');
   await page.clock.runFor(60_000);
-  await expect(heading).toHaveText('SATURDAY – MARKETS CLOSED');
+  await expect(heading).toHaveText('ITS SATURDAY - 14 NOV 07:00am AEST');
+  await expect(marketStatus).toHaveText('Markets closed');
+
+  await page.clock.setSystemTime(new Date('2026-11-30T23:59:00+10:00'));
+  await page.clock.runFor(60_000);
+  await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 12:00am AEST');
+  await expect(marketStatus).toHaveText('European markets open');
+  const headingBox = await heading.boundingBox();
+  expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
 });
 
 test.describe('mobile pages', () => {
@@ -93,12 +108,20 @@ test.describe('mobile pages', () => {
   for (const width of [320, 430, 700]) {
     test(`uses direct navigation without a radio player at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
+      await page.clock.setFixedTime(new Date('2026-11-30T01:46:00+10:00'));
       await page.goto('https://rrr.trading/');
       await expect(page.locator('main')).toBeVisible();
       await expect(page.locator('#page-content')).toHaveCount(0);
       await expect(page.locator('.site-header:visible')).toHaveCount(1);
       await expect(page.locator('.operating-modes:visible')).toHaveCount(1);
       await expect(page.locator('.header-tools')).toBeHidden();
+      const heading = page.locator('.header-session-title');
+      const marketStatus = page.locator('#header-market-status');
+      await expect(heading).toHaveText('ITS MONDAY - 30 NOV 01:46am AEST');
+      await expect(marketStatus).toHaveText('Markets closed');
+      const headingBox = await heading.boundingBox();
+      expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+      expect(await heading.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width);
       const toggle = page.locator('[data-page="intelligence"]');
       const menu = page.locator('#intelligence-shortcuts');
       await toggle.tap();
