@@ -36,7 +36,7 @@
 [data-site-header] .site-header::before{top:0}
 [data-site-header] .site-header::after{bottom:0}
 [data-site-header] .brand{grid-column:1;grid-row:1;display:block;min-width:0;width:100%;max-width:225px;justify-self:center}
-[data-site-header] .brand-mark{display:block;width:100%;aspect-ratio:254/97;background:url("/assets/logo.png?v=20261004.1") center / contain no-repeat;font-size:0;line-height:0;color:transparent}
+[data-site-header] .brand-mark{display:block;width:100%;aspect-ratio:254/97;background:url("/assets/logo.png?v=20261130.logo-refresh") center / contain no-repeat;font-size:0;line-height:0;color:transparent}
 [data-site-header] .brand-mark span,[data-site-header] .brand-name{display:none}
 [data-site-header] .header-content{grid-column:2;grid-row:1;min-width:0;text-align:center;align-self:center}
 [data-site-header] .header-hero-title{margin:0;color:#fff;font-size:28px;font-weight:750;letter-spacing:-.5px;line-height:1.1;text-shadow:0 0 10px rgba(49,221,255,.45),0 0 22px rgba(255,44,131,.2)}
