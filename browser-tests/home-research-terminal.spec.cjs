@@ -67,14 +67,16 @@ for (const count of [0, 1, 2, 6]) {
       { at: iso(-10000), category: 'MOMENTUM', message: 'Measured momentum across 18 instruments.' },
       { at: iso(-10000), category: 'BREAKOUT', message: 'Reviewed closed candles for breakout levels on 15 instruments.' },
       { at: iso(-10000), category: 'RANKING', message: 'Ranked 12 candidates by entry setup quality.' },
-      { at: iso(-10000), category: 'SOL', message: 'SOL returned NO TRADE for 2 assessments.' },
+      { at: iso(-10000), category: 'SOL', message: 'No SOL entry assessments were recorded in this window.' },
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
-    const terminal = grid.getByRole('article', { name: 'LIVE AI RESEARCH TERMINAL' });
+    const terminal = grid.getByRole('article', { name: 'RESEARCHING NEXT POSITION' });
     await expect(positions).toHaveCount(count);
     await expect(terminal).toBeVisible();
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
+    await expect(terminal.locator('[data-category="SOL"] .home-terminal-category')).toHaveText('AI');
+    await expect(terminal).toContainText('No AI entry assessments were recorded in this window.');
     await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
     const card = await bounds(terminal);
     if (count === 0) await expect(grid).toContainText('No Open Bybit Positions');

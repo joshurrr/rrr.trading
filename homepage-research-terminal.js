@@ -10,6 +10,7 @@
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
   const categories = new Set(['DISCOVERY', 'SCREENING', 'TECHNICAL', 'MOMENTUM', 'BREAKOUT', 'RANKING', 'SOL', 'RISK', 'DECISION', 'EXECUTION']);
+  const present = text => window.AITerminology?.present(text) ?? text;
   const time = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', second: '2-digit'
   });
@@ -48,7 +49,7 @@
     }
     terminal.dataset.state = label;
     if (status.textContent !== label) status.textContent = label;
-    note.textContent = message;
+    note.textContent = present(message);
   }
 
   function recordEvents(rows, servedAt) {
@@ -68,10 +69,10 @@
       stamp.title = stamp.dateTime;
       const category = document.createElement('span');
       category.className = 'home-terminal-category';
-      category.textContent = row.category;
+      category.textContent = row.category === 'SOL' ? 'AI' : row.category;
       element.dataset.category = row.category;
       const message = document.createElement('span');
-      message.textContent = row.message;
+      message.textContent = present(row.message);
       element.append(stamp, category, message);
       events.set(key, {at, element});
       changed = true;

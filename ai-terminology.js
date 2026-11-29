@@ -3,6 +3,8 @@
 // Structured API fields and cryptocurrency symbols such as SOLUSDT are untouched.
 (() => {
   const patterns = [
+    [/\bSOL(?=\s+entry\s+assessments?\b)/gi, 'AI'],
+    [/\bSOL(?=\s+assessments?\b)/gi, 'AI'],
     [/\bSOL\s+stale\s+decision\b/gi, 'AI stale decision'],
     [/\bSOL\s+position\s+management\b/gi, 'AI position management'],
     [/\bSOL\s+monitoring\b/gi, 'AI monitoring'],
