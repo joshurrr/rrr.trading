@@ -302,6 +302,7 @@
     const breadthOK=bs!=='UNAVAILABLE'&&['AVAILABLE','PARTIAL'].includes(breadth?.health)&&up!==null&&down!==null&&up>=0&&down>=0&&up+down<=100&&Number.isInteger(b.assets_included)&&b.assets_included>0;
     const daily=breadthOK?{up,down,state:bs,partial:breadth.health==='PARTIAL',source:breadth.source_at}:null;
     const intraday=readTimeframes(overview.crypto_breadth,now);
+    window.HomeResearchTerminal?.recordMarketContext(intraday, now);
     const nq=overview.nasdaq;
     const usable=nq?.source==='BYBIT'&&nq.instrument==='QQQUSDT'&&nq.quote_currency==='USDT'&&viewState(nq,now)!=='UNAVAILABLE'&&num(nq.value)>0;
     const current=usable&&viewState(nq,now)==='CURRENT';

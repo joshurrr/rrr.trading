@@ -37,6 +37,7 @@ async function setup(page, count, fetchActivity, configuration = {}) {
       return route.fulfill({ json: {
         version: 'live-read-api-v1', mode: 'bybit_live', served_at: iso(0),
         position_limit: configuration.limit ?? 7,
+        overview: configuration.overview,
         open_positions: { availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', verified_inventory: true,
           expires_at: iso(600000), as_of: iso(-1000),
           items: ['BTC', 'ETH', 'SOL', 'XRP', 'ONDO', 'BNB'].slice(0, count).map(position),
@@ -127,6 +128,17 @@ for (const count of [0, 1, 2, 6]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('terminal shows observed market context when entry research is empty', async ({ page }) => {
+  await setup(page, 1, () => activity(), {overview: {crypto_breadth: {
+    source_at: iso(-2000), observed_at: iso(-1000), expires_at: iso(60000), tracked: 20,
+    frames: {'15m': {up_pct: 10, down_pct: 90, covered: 20}},
+  }}});
+  const terminal = page.locator('#home-research-terminal');
+  await expect(terminal.locator('li')).toHaveText(/Market context.*10% rising, 90% falling.*20\/20 instruments/);
+  await page.evaluate(() => window.refreshV4Overview());
+  await expect(terminal.locator('li')).toHaveCount(1);
+});
 
 test('terminal deduplicates, follows new activity, respects reading position and survives failure', async ({ page }) => {
   await page.clock.install();

@@ -146,6 +146,16 @@
     }
   }
 
+  window.HomeResearchTerminal = Object.freeze({
+    recordMarketContext(frames, now) {
+      if (!Number.isFinite(now)) return;
+      const frame = frames.find(item => item.label === '15 Min' && item.state === 'CURRENT');
+      if (!frame || !Number.isInteger(frame.covered) || frame.covered <= 0) return;
+      const message = `Market context · 15m Bybit breadth: ${frame.up}% rising, ${frame.down}% falling · ${frame.covered}/${frame.tracked} instruments covered.`;
+      recordEvents([{at: frame.source, category: 'ANALYSIS', message}], now);
+    },
+  });
+
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
   document.addEventListener('visibilitychange', sync);
   sync();
