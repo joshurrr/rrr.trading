@@ -122,8 +122,7 @@ for (const count of [0, 1, 2, 6]) {
       expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
     }
     expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
-    await expect.poll(() => terminal.getByRole('region').evaluate(
-      node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    await expect.poll(() => terminal.getByRole('region').evaluate(node => node.scrollTop)).toBe(0);
     if (count === 1) {
       near(cards[0].height, cards[1].height);
       await page.locator('#home-demo-positions').screenshot({ path: '.runtime/home-research-mobile.png' });
@@ -164,26 +163,23 @@ test('terminal types a batch progressively, follows new lines and preserves the 
   const status = terminal.getByRole('status');
   const entries = terminal.locator('li');
   const viewport = terminal.getByRole('region');
-  const bottom = () => viewport.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
+  const scrollTop = () => viewport.evaluate(node => node.scrollTop);
+  const readingPosition = () => viewport.evaluate(node => {
+    const row = [...node.querySelectorAll('li')].find(entry => entry.offsetTop + entry.offsetHeight > node.scrollTop);
+    return { text: row.textContent, offset: row.offsetTop - node.scrollTop };
+  });
   await expect(status).toHaveText('LIVE');
   await expect(terminal).toContainText(/Scheduled AI window in 0[23]:\d{2}/);
   await expect(entries).toHaveCount(19);
   await expect(terminal).toContainText(html);
   await expect(terminal.locator('img')).toHaveCount(0);
   await expect(terminal).not.toContainText('private-reason');
-  await expect.poll(bottom).toBeLessThan(2);
+  await expect.poll(scrollTop).toBe(0);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
   expect(await viewport.evaluate(node => getComputedStyle(node).scrollbarColor)).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
 
-  await viewport.evaluate(node => {
-    const nativeScroll = node.scrollTo.bind(node);
-    node.scrollTo = options => {
-      node.dataset.lastScrollBehavior = options.behavior;
-      nativeScroll(options);
-    };
-  });
-  const later = iso(-60000);
-  const batch = [event(18, later), event(19, later), { ...event(20, later), completed: true }];
+  const batch = [{ ...event(20, iso(-60000)), completed: true },
+    event(18, iso(-62000)), event(19, iso(-61000))];
   reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress.', next_assessment_at: null,
     events: [...batch, batch[0]] });
   await page.clock.fastForward(15001);
@@ -191,17 +187,19 @@ test('terminal types a batch progressively, follows new lines and preserves the 
   expect(await entries.count()).toBeLessThan(22);
   await page.clock.runFor(1100);
   await expect(entries).toHaveCount(22);
-  await expect(entries.last()).toContainText('fixture 20');
-  await expect(entries.last().locator('.home-terminal-check')).toBeVisible();
-  await expect(viewport).toHaveAttribute('data-last-scroll-behavior', 'smooth');
-  await expect.poll(bottom).toBeLessThan(2);
+  await expect(entries.nth(0)).toContainText('fixture 20');
+  await expect(entries.nth(1)).toContainText('fixture 19');
+  await expect(entries.nth(2)).toContainText('fixture 18');
+  await expect(entries.first().locator('.home-terminal-check')).toBeVisible();
+  await expect.poll(scrollTop).toBe(0);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(3);
 
   await viewport.evaluate(node => {
-    node.dispatchEvent(new WheelEvent('wheel', {deltaY: -100}));
+    node.dispatchEvent(new WheelEvent('wheel', {deltaY: 100}));
     node.scrollTop = 72;
   });
   await expect(viewport).toHaveClass(/is-scrolling/);
+  const previousReadingPosition = await readingPosition();
   const newLine = { at: iso(-30000), category: 'POSITION', message: 'ETHUSDT: AI position review recorded HOLD.' };
   reply = activity({ phase: 'DEGRADED', components: {
     websocket: { label: 'Bybit WebSocket', state: 'DEGRADED', expires_at: iso(60000) },
@@ -211,8 +209,8 @@ test('terminal types a batch progressively, follows new lines and preserves the 
   await expect(status).toHaveText('DEGRADED');
   await expect(terminal.locator('.home-terminal-note')).toHaveText('Bybit WebSocket degraded.');
   await expect(terminal.locator('.home-terminal-cursor')).toBeVisible();
-  await expect(entries.last()).toContainText('ETHUSDT');
-  expect(await viewport.evaluate(node => node.scrollTop)).toBe(72);
+  await expect(entries.first()).toContainText('ETHUSDT');
+  expect(await readingPosition()).toEqual(previousReadingPosition);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(4);
 
   reply = activity({ expires_at: iso(1500), events: [newLine] });
@@ -320,11 +318,11 @@ test('terminal restores the latest 100 rows across an outage and a browser refre
   const status = terminal.getByRole('status');
   await expect(terminal).toBeVisible();
   await expect(entries).toHaveCount(100);
-  await expect(entries.first()).toContainText('fixture 0.');
+  await expect(entries.last()).toContainText('fixture 0.');
   reply = activity({ events: [event(99), event(100), event(101), event(100)] });
   await page.clock.fastForward(15001);
-  await expect(entries.last()).toContainText('fixture 101.');
-  await expect(entries.first()).toContainText('fixture 2.');
+  await expect(entries.first()).toContainText('fixture 101.');
+  await expect(entries.last()).toContainText('fixture 2.');
   await expect(entries).toHaveCount(100);
   await expect.poll(() => terminal.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
   reply = 503;
@@ -334,11 +332,11 @@ test('terminal restores the latest 100 rows across an outage and a browser refre
   await page.reload();
   await expect(status).toHaveText('UNAVAILABLE');
   await expect(entries).toHaveCount(100);
-  await expect(entries.last()).toContainText('fixture 101.');
+  await expect(entries.first()).toContainText('fixture 101.');
   reply = activity({ events: [event(101), event(102)] });
   await page.clock.fastForward(30001);
   await expect(status).toHaveText('LIVE');
-  await expect(entries.first()).toContainText('fixture 3.');
-  await expect(entries.last()).toContainText('fixture 102.');
+  await expect(entries.last()).toContainText('fixture 3.');
+  await expect(entries.first()).toContainText('fixture 102.');
   expect(errors).toEqual([]);
 });

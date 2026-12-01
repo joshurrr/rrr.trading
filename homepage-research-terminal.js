@@ -27,7 +27,7 @@
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   const active = () => !terminal.hidden && !document.hidden;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
-  const atBottom = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 12;
+  const atTop = () => viewport.scrollTop < 12;
 
   let history = new Map();
   const rendered = new Map();
@@ -37,7 +37,6 @@
   let retryDelay = pollInterval;
   let pollTimer, statusTimer, renderTimer, scrollbarTimer, request;
   let following = true;
-  let autoScrolling = false;
 
   function renderStatus() {
     clearTimeout(statusTimer);
@@ -118,7 +117,7 @@
       }
     }
     let next = null;
-    for (const [key, row] of [...history].reverse()) {
+    for (const [key, row] of history) {
       let node = rendered.get(key);
       if (!node && keys.has(key)) {
         node = makeLine(row);
@@ -130,8 +129,7 @@
     }
     empty.hidden = rendered.size > 0;
     if (following && active()) {
-      autoScrolling = animate && !atBottom();
-      viewport.scrollTo({top: viewport.scrollHeight, behavior: autoScrolling ? 'smooth' : 'instant'});
+      viewport.scrollTop = 0;
     } else if (anchor?.isConnected) {
       viewport.scrollTop = top + anchor.offsetTop - offset;
     }
@@ -257,7 +255,7 @@
     clearTimeout(renderTimer);
     renderTimer = null;
     if (active()) {
-      if (following) viewport.scrollTop = viewport.scrollHeight;
+      if (following) viewport.scrollTop = 0;
       renderStatus();
       drain();
       refresh();
@@ -278,16 +276,12 @@
   });
 
   function manualScroll() {
-    if (autoScrolling) {
-      autoScrolling = false;
-      viewport.scrollTo({top: viewport.scrollTop, behavior: 'instant'});
-    }
     following = false;
     viewport.classList.add('is-scrolling');
     clearTimeout(scrollbarTimer);
     scrollbarTimer = setTimeout(() => {
       viewport.classList.remove('is-scrolling');
-      if (atBottom()) following = true;
+      if (atTop()) following = true;
     }, 1000);
   }
 
@@ -299,16 +293,8 @@
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) manualScroll();
   });
   viewport.addEventListener('scroll', () => {
-    if (atBottom()) {
-      autoScrolling = false;
-      following = true;
-    } else if (!autoScrolling) {
-      following = false;
-    }
+    following = atTop();
   }, {passive: true});
-  new ResizeObserver(() => {
-    if (following && !autoScrolling && active()) viewport.scrollTop = viewport.scrollHeight;
-  }).observe(viewport);
   document.addEventListener('visibilitychange', sync);
   restore();
   sync();
