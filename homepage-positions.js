@@ -30,7 +30,7 @@
   const chartStats={poll_interval_ms:candleInterval, retry_interval_ms:chartRetryInterval,
     last_attempted_refresh:null,last_successful_refresh:null,actual_interval_ms:null,request_duration_ms:null,consecutive_failures:0};
   let signature='', latestData=null, latestDiagnostics={}, chartPending=false, sortBy='pnl';
-  let latestRetainedPositions=null;
+  let latestRetainedPositions=null, layoutEstablished=false;
   let verifiedInventory=null, entryNoticeTimer=null;
   let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
@@ -203,14 +203,15 @@
     signature=key;
     stateNode.textContent=loading?'LOADING':badgeState;
     stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
-    const animate=terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate=layoutEstablished&&terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
     const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
-    const showTerminal=!loading&&live;
-    list.dataset.layout=showTerminal&&items.length?'with-research':'positions';
+    const showTerminal=live||data==null;
+    if(live&&items)layoutEstablished=true;
+    list.dataset.layout=showTerminal&&items?.length?'with-research':'positions';
     if(terminal) {
       if(terminal.hidden===showTerminal)terminal.hidden=!showTerminal;
-      terminal.classList.toggle('home-grid-centred',showTerminal&&items.length%2===0);
+      terminal.classList.toggle('home-grid-centred',showTerminal&&(items?.length??0)%2===0);
     }
     // Keep the terminal mounted when financial snapshots refresh the position cards.
     for(const child of [...list.children])if(child!==terminal)child.remove();

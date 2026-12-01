@@ -143,7 +143,7 @@ test('terminal shows observed market context when entry research is empty', asyn
   await expect(terminal.locator('li')).toHaveCount(1);
 });
 
-test('terminal deduplicates, follows new activity, respects reading position and survives failure', async ({ page }) => {
+test('terminal types a batch progressively, follows new lines and preserves the reading position', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {
     window.researchAnimations = 0;
@@ -154,30 +154,27 @@ test('terminal deduplicates, follows new activity, respects reading position and
     };
   });
   const firstAt = iso(-120000);
-  const event = (index, at) => ({ at, category: 'TECHNICAL', message: `Saved technical evidence for fixture ${index} during the assessment window.` });
+  const event = (index, at) => ({ at, category: 'TECHNICAL', message: `Saved technical evidence for fixture ${index}.` });
   const initial = Array.from({ length: 18 }, (_, index) => event(index, firstAt));
   const html = '<img src=x onerror=alert(1)>';
-  let reply = activity({ events: [ ...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
-    { at: firstAt, category: 'REJECTED', message: html } ] });
-  const { errors, terminalRequests } = await setup(page, 1, () => reply);
+  let reply = activity({ events: [...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
+    { at: firstAt, category: 'REJECTED', message: html }] });
+  const { errors } = await setup(page, 1, () => reply);
   const terminal = page.locator('#home-research-terminal');
   const status = terminal.getByRole('status');
   const entries = terminal.locator('li');
   const viewport = terminal.getByRole('region');
   const bottom = () => viewport.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   await expect(status).toHaveText('LIVE');
-  await expect(terminal).toContainText(/Next AI assessment in 0[23]:\d{2}/);
-  const note = terminal.locator('.home-terminal-note');
-  const countdown = await note.textContent();
-  await page.clock.fastForward(1250);
-  await expect(note).not.toHaveText(countdown);
-  await expect(terminal.locator('.home-terminal-progress')).toBeHidden();
-  expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
+  await expect(terminal).toContainText(/Scheduled AI window in 0[23]:\d{2}/);
   await expect(entries).toHaveCount(19);
   await expect(terminal).toContainText(html);
   await expect(terminal.locator('img')).toHaveCount(0);
   await expect(terminal).not.toContainText('private-reason');
   await expect.poll(bottom).toBeLessThan(2);
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
+  expect(await viewport.evaluate(node => getComputedStyle(node).scrollbarColor)).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
+
   await viewport.evaluate(node => {
     const nativeScroll = node.scrollTo.bind(node);
     node.scrollTo = options => {
@@ -185,55 +182,45 @@ test('terminal deduplicates, follows new activity, respects reading position and
       nativeScroll(options);
     };
   });
-
-  reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress', next_assessment_at: null, events: [
-    ...Array.from({ length: 14 }, (_, index) => event(index + 18, iso(-60000))),
-    { ...event(32, iso(-59000)), completed: true },
-    { at: iso(-59000), category: 'WORKER', message: 'Position protection pass checked 2 open positions.' },
-  ] });
+  const later = iso(-60000);
+  const batch = [event(18, later), event(19, later), { ...event(20, later), completed: true }];
+  reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress.', next_assessment_at: null,
+    events: [...batch, batch[0]] });
   await page.clock.fastForward(15001);
-  await expect(entries).toHaveCount(32);
-  await expect(entries.last()).toContainText('fixture 32');
-  await expect(entries.last().locator('.home-terminal-check')).toBeVisible();
   await expect(terminal.locator('.home-terminal-progress')).toBeVisible();
-  await expect(terminal).not.toContainText('Position protection pass checked');
-  expect(await page.evaluate(() => window.researchAnimations)).toBe(16);
+  expect(await entries.count()).toBeLessThan(22);
+  await page.clock.runFor(1100);
+  await expect(entries).toHaveCount(22);
+  await expect(entries.last()).toContainText('fixture 20');
+  await expect(entries.last().locator('.home-terminal-check')).toBeVisible();
   await expect(viewport).toHaveAttribute('data-last-scroll-behavior', 'smooth');
   await expect.poll(bottom).toBeLessThan(2);
-  await viewport.evaluate(node => { node.scrollTop = 100; });
-  reply = activity({ events: [...reply.events, event(33, iso(-30000))] });
-  await page.clock.fastForward(15001);
-  await expect(entries.last()).toContainText('fixture 33');
-  await expect.poll(bottom).toBeGreaterThan(24);
-  expect(await page.evaluate(() => window.researchAnimations)).toBe(17);
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(3);
 
-  reply = activity({ expires_at: iso(1000), events: reply.events });
+  await viewport.evaluate(node => {
+    node.dispatchEvent(new WheelEvent('wheel', {deltaY: -100}));
+    node.scrollTop = 72;
+  });
+  await expect(viewport).toHaveClass(/is-scrolling/);
+  const newLine = { at: iso(-30000), category: 'POSITION', message: 'ETHUSDT: AI position review recorded HOLD.' };
+  reply = activity({ phase: 'DEGRADED', components: {
+    websocket: { label: 'Bybit WebSocket', state: 'DEGRADED', expires_at: iso(60000) },
+    positions: { label: 'Position monitoring', state: 'CURRENT', expires_at: iso(60000) },
+  }, events: [...batch, newLine] });
+  await page.clock.fastForward(15001);
+  await expect(status).toHaveText('DEGRADED');
+  await expect(terminal.locator('.home-terminal-note')).toHaveText('Bybit WebSocket degraded.');
+  await expect(terminal.locator('.home-terminal-cursor')).toBeVisible();
+  await expect(entries.last()).toContainText('ETHUSDT');
+  expect(await viewport.evaluate(node => node.scrollTop)).toBe(72);
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(4);
+
+  reply = activity({ expires_at: iso(1500), events: [newLine] });
   await page.clock.fastForward(15001);
   await expect(status).toHaveText('LIVE');
-  await page.clock.fastForward(1200);
+  await page.clock.fastForward(2000);
   await expect(status).toHaveText('STALE');
-  await expect(entries).toHaveCount(32);
-  expect(await page.evaluate(() => window.researchAnimations)).toBe(17);
-
-  reply = 503;
-  await page.clock.fastForward(15000);
-  await expect(status).toHaveText('UNAVAILABLE');
-  await expect(terminal).toContainText('Showing last recorded events');
-  await expect(entries).toHaveCount(32);
-  await expect(page.locator('#home-position-list .home-position')).toHaveCount(1);
-
-  reply = activity({ events: [
-    ...Array.from({ length: 10 }, (_, index) => ({
-      at: iso(-28000 + index * 100), category: 'WORKER', message: 'Bybit refreshed open-position and stop observations.',
-    })),
-    event(34, iso(-20000)),
-  ] });
-  await page.clock.fastForward(30001);
-  await expect(status).toHaveText('LIVE');
-  await expect(entries.last()).toContainText('fixture 34');
-  await expect(terminal).not.toContainText('Bybit refreshed open-position');
-  await expect(terminal).toContainText('fixture 33');
-  expect(terminalRequests).toEqual(Array(6).fill('GET'));
+  await expect(entries).toHaveCount(23);
   expect(errors).toEqual([]);
 });
 
@@ -290,11 +277,14 @@ test('terminal follows verified fills and closures without recreating its histor
   await expect(notice).toBeVisible();
   await page.clock.fastForward(1500);
   await expect(cards).toHaveCount(3);
-  await expect(terminal).toBeHidden();
+  await expect(terminal).toBeVisible();
   await expect(terminal).toHaveCount(1);
   await expect(terminal.locator('li')).toHaveCount(16);
+  await expect.poll(() => terminal.evaluate(node => node.getAnimations().length)).toBe(0);
   const last = await bounds(cards.last());
-  near(last.x + last.width / 2, width.x + width.width / 2);
+  const nextSlot = await bounds(terminal);
+  near(last.y, nextSlot.y);
+  expect(nextSlot.x).toBeGreaterThan(last.x);
 
   observed += 2000;
   inventory = inventory.slice(0, 1);
@@ -303,7 +293,7 @@ test('terminal follows verified fills and closures without recreating its histor
   await expect(terminal).toBeVisible();
   await expect(notice).toBeHidden();
   await expect(terminal.locator('li')).toHaveCount(16);
-  await expect.poll(() => terminalRequests).toEqual(['GET', 'GET']);
+  expect(terminalRequests).toEqual(['GET']);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   add('ONDO', 'MANUAL');
@@ -311,31 +301,44 @@ test('terminal follows verified fills and closures without recreating its histor
   await expect(notice).toBeVisible();
   await page.clock.fastForward(1500);
   await expect(cards).toHaveCount(2);
-  expect(await terminal.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect.poll(() => terminal.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
   expect(await page.evaluate(() => document.querySelector('#home-research-terminal') === window.originalTerminal)).toBeTruthy();
-  expect(terminalRequests).toEqual(['GET', 'GET']);
+  expect(terminalRequests).toEqual(['GET']);
   expect(errors).toEqual([]);
 });
 
-test('terminal visibility tracks configured capacity changes without a position change', async ({ page }) => {
+test('terminal restores the latest 100 rows across an outage and a browser refresh', async ({ page }) => {
   await page.clock.install();
-  const configuration = { limit: 2 };
-  const { terminalRequests, errors } = await setup(page, 2, () => activity(), configuration);
-  const grid = page.locator('#home-position-list');
-  const terminal = grid.locator('.home-research-terminal');
-  await expect(grid.locator('.home-position')).toHaveCount(2);
-  await expect(terminal).toBeHidden();
-  await page.clock.fastForward(31000);
-  expect(terminalRequests).toEqual([]);
-  configuration.limit = 4;
-  await page.evaluate(() => window.refreshV4Overview());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const origin = Date.now() - 120000;
+  const event = index => ({ at: new Date(origin + index * 100).toISOString(),
+    category: 'ANALYSIS', message: `Recorded indicator fixture ${index}.` });
+  let reply = activity({ events: Array.from({ length: 100 }, (_, index) => event(index)) });
+  const { errors } = await setup(page, 2, () => reply, { limit: 2 });
+  const terminal = page.locator('#home-research-terminal');
+  const entries = terminal.locator('li');
+  const status = terminal.getByRole('status');
   await expect(terminal).toBeVisible();
-  await expect(terminal.getByRole('status')).toHaveText('LIVE');
-  expect(terminalRequests).toEqual(['GET']);
-  configuration.limit = 2;
-  await page.evaluate(() => window.refreshV4Overview());
-  await expect(terminal).toBeHidden();
-  await expect(grid.locator('.home-position')).toHaveCount(2);
-  expect(terminalRequests).toEqual(['GET']);
+  await expect(entries).toHaveCount(100);
+  await expect(entries.first()).toContainText('fixture 0.');
+  reply = activity({ events: [event(99), event(100), event(101), event(100)] });
+  await page.clock.fastForward(15001);
+  await expect(entries.last()).toContainText('fixture 101.');
+  await expect(entries.first()).toContainText('fixture 2.');
+  await expect(entries).toHaveCount(100);
+  await expect.poll(() => terminal.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  reply = 503;
+  await page.clock.fastForward(15001);
+  await expect(status).toHaveText('UNAVAILABLE');
+  await expect(terminal).toContainText('Showing last recorded events');
+  await page.reload();
+  await expect(status).toHaveText('UNAVAILABLE');
+  await expect(entries).toHaveCount(100);
+  await expect(entries.last()).toContainText('fixture 101.');
+  reply = activity({ events: [event(101), event(102)] });
+  await page.clock.fastForward(30001);
+  await expect(status).toHaveText('LIVE');
+  await expect(entries.first()).toContainText('fixture 3.');
+  await expect(entries.last()).toContainText('fixture 102.');
   expect(errors).toEqual([]);
 });

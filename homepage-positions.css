@@ -163,14 +163,19 @@
 #home .home-terminal-status { color:#a4b7c6; font-size:10px; font-weight:700; white-space:nowrap; }
 #home .home-terminal-status::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-status { color:#54f0b7; }
-#home .home-research-terminal[data-state="LIVE"] .home-terminal-status::before { box-shadow:0 0 7px #54f07e8c; animation:home-terminal-pulse 2.8s ease-in-out infinite; }
+#home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before { box-shadow:0 0 7px #54f07e8c; animation:home-terminal-pulse 2.8s ease-in-out infinite; }
 #home .home-research-terminal:is([data-state="STALE"], [data-state="DEGRADED"]) .home-terminal-status { color:#f0c778; }
-#home .home-terminal-viewport { position:relative; min-height:0; contain:size; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-color:#246576 transparent; }
+#home .home-terminal-viewport { position:relative; min-height:0; contain:size; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:transparent transparent; }
+#home .home-terminal-viewport.is-scrolling, #home .home-terminal-viewport:focus-visible { scrollbar-color:#246576 transparent; }
 #home .home-terminal-viewport:focus-visible { outline:2px solid #80e8ff; outline-offset:-2px; }
 #home .home-terminal-events { list-style:none; margin:0; padding:4px 6px 4px 0; }
 #home .home-terminal-events li { display:grid; grid-template-columns:8ch 10ch minmax(0,1fr); gap:0 8px; padding:5px 0; border-bottom:1px solid #12314090; overflow-wrap:anywhere; }
 #home .home-terminal-events time { color:#66ddf3; font-variant-numeric:tabular-nums; }
 #home .home-terminal-category { color:#78deee; font-size:10px; font-weight:700; padding-top:2px; }
+#home .home-terminal-events [data-category="MARKET"] .home-terminal-category { color:#66ddf3; }
+#home .home-terminal-events [data-category="POSITION"] .home-terminal-category { color:#96baff; }
+#home .home-terminal-events [data-category="RISK"] .home-terminal-category { color:#73e3b9; }
+#home .home-terminal-events [data-category="STATUS"] .home-terminal-category { color:#f0c778; }
 #home .home-terminal-events [data-category="FILTER"] .home-terminal-category { color:#96baff; }
 #home .home-terminal-events [data-category="ANALYSIS"] .home-terminal-category,
 #home .home-terminal-events [data-category="AI"] .home-terminal-category { color:#cfacfb; }
@@ -184,16 +189,15 @@
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
 #home .home-terminal-footer { min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
 #home .home-terminal-cursor { display:inline-block; width:6px; height:10px; margin-inline-start:6px; vertical-align:-1px; background:#6de5ec; opacity:.55; }
-#home .home-research-terminal:not([data-state="LIVE"]) .home-terminal-cursor { display:none; }
-#home .home-research-terminal[data-state="LIVE"] .home-terminal-cursor { animation:home-terminal-blink 1.6s step-end infinite; }
+#home .home-terminal-cursor { animation:home-terminal-blink 1.6s step-end infinite; }
 #home .home-terminal-progress { display:none; width:.75em; height:.75em; margin-inline-end:6px; border:1px solid #246576; border-top-color:#6de5ec; border-radius:50%; }
 #home .home-research-terminal[data-phase="RESEARCHING"] .home-terminal-progress { display:inline-block; animation:home-terminal-spin 1s linear infinite; }
 @keyframes home-terminal-pulse { 50% { opacity:.32; } }
 @keyframes home-terminal-blink { 50% { opacity:0; } }
 @keyframes home-terminal-spin { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) {
-  #home .home-research-terminal[data-state="LIVE"] .home-terminal-status::before,
-  #home .home-research-terminal[data-state="LIVE"] .home-terminal-cursor,
+  #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before,
+  #home .home-terminal-cursor,
   #home .home-research-terminal[data-phase="RESEARCHING"] .home-terminal-progress { animation:none; }
 }
 @container (max-width:340px) {

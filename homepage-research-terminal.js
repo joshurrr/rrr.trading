@@ -9,135 +9,202 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
-  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE']);
+  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
+    'MARKET', 'POSITION', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
-  const legacyCategories = new Map([
+  const aliases = new Map([
     ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
     ['MOMENTUM', 'ANALYSIS'], ['BREAKOUT', 'ANALYSIS'], ['RANKING', 'RANK'], ['SOL', 'AI'],
   ]);
-  const present = text => window.AITerminology?.present(text) ?? text;
+  const present = text => window.AITerminology?.present(text) ?? text.replace(/\bSOL\b/g, 'AI');
   const time = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const maxEvents = 32;
+  const maxEvents = 100;
   const pollInterval = 15000;
+  const storageKey = 'rrr.home.research-activity.v1';
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
-  let events = new Map();
+  const active = () => !terminal.hidden && !document.hidden;
+  const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
+  const atBottom = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 12;
+
+  let history = new Map();
+  const rendered = new Map();
+  let pending = new Set();
   let telemetry = null;
   let failed = false;
   let retryDelay = pollInterval;
-  let timer, statusTimer, request;
-  const active = () => !terminal.hidden && !document.hidden;
-  const atTop = () => viewport.scrollTop < 24;
+  let pollTimer, statusTimer, renderTimer, scrollbarTimer, request;
   let following = true;
-  const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
+  let autoScrolling = false;
 
   function renderStatus() {
     clearTimeout(statusTimer);
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
     const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
     let label = 'CONNECTING';
-    let message = 'Connecting to worker telemetry.';
+    let message = 'Connecting to research telemetry.';
     let phase = '';
     if (failed || telemetry?.availability === 'UNAVAILABLE') {
       label = 'UNAVAILABLE';
-      message = events.size ? 'Telemetry unavailable. Showing last recorded events.' : 'Worker telemetry is currently unavailable.';
-    } else if (current) {
-      phase = telemetry.phase;
-      label = phase === 'DEGRADED' || phase === 'DISABLED' ? phase : 'LIVE';
-      message = telemetry.note;
-      let delay = telemetry.expiresAt - now;
-      const remaining = telemetry.nextAssessmentAt - now;
-      if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
-        const seconds = Math.ceil(remaining / 1000);
-        const countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-        message = (phase === 'MONITORING' ? 'Monitoring markets' : message.replace(/\.$/, '')) +
-          ' · Next AI assessment in ' + countdown;
-        delay = Math.min(delay, remaining % 1000 || 1000);
-      } else if (label === 'LIVE' && remaining <= 0 && phase !== 'RESEARCHING') {
-        message = 'Waiting for research activity from the current window.';
-      }
-      if (active()) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
+      message = failed ? 'Research feed unavailable. Retrying.' : 'Waiting for worker observations.';
+      if (history.size) message += ' Showing last recorded events.';
     } else if (telemetry) {
-      label = 'STALE';
-      message = events.size ? 'Worker telemetry is stale. Showing last recorded events.' : 'Worker telemetry is stale.';
+      const issues = telemetry.components.filter(row => row.state === 'DEGRADED' || now >= row.expiresAt);
+      let delay = Math.min(telemetry.expiresAt - now,
+        ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
+      if (current) {
+        phase = issues.length ? 'DEGRADED' : telemetry.phase;
+        label = ['DEGRADED', 'DISABLED'].includes(phase) ? phase : 'LIVE';
+        message = issues.length ? issues.map(row => now >= row.expiresAt ?
+          row.label + ' stale.' : row.note || row.label + ' degraded.').join(' · ') : telemetry.note;
+        const remaining = telemetry.nextAssessmentAt - now;
+        if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
+          const seconds = Math.ceil(remaining / 1000);
+          const countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+          message = message.replace(/\.$/, '') + ' · Scheduled AI window in ' + countdown;
+          delay = Math.min(delay, remaining % 1000 || 1000);
+        }
+      } else {
+        label = 'STALE';
+        message = issues.length ? issues.map(row => row.label).join(', ') + ' stale.' : 'Research telemetry is stale.';
+        if (history.size) message += ' Showing last recorded events.';
+      }
+      if (current && active()) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
     }
     terminal.dataset.state = label;
     terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
     if (note.textContent !== present(message)) note.textContent = present(message);
+    note.title = note.textContent;
   }
 
-  function recordEvents(rows, servedAt, animate) {
-    const additions = [];
-    const previous = events;
-    events = new Map(previous);
-    const follow = atTop();
-    for (const row of rows) {
-      const at = timestamp(row?.at);
-      const label = legacyCategories.get(row?.category) ?? row?.category;
-      if (!categories.has(label) || !Number.isFinite(at) || at > servedAt ||
-          typeof row.message !== 'string' || !row.message.trim() || row.message.length > 160) continue;
-      if (row.category === 'SOL' && row.message.startsWith('No SOL entry assessments')) continue;
-      const key = JSON.stringify([at, label, row.message]);
-      if (events.has(key)) continue;
-      const element = document.createElement('li');
-      const stamp = document.createElement('time');
-      stamp.dateTime = new Date(at).toISOString();
-      stamp.textContent = time.format(at);
-      stamp.title = stamp.dateTime;
-      const category = document.createElement('span');
-      category.className = 'home-terminal-category';
-      category.textContent = label;
-      element.dataset.category = label;
-      const content = document.createElement('span');
-      content.className = 'home-terminal-content';
-      const message = document.createElement('span');
-      message.textContent = present(row.message);
-      content.append(message);
-      if (row.completed === true) {
-        const check = document.createElement('span');
-        check.className = 'home-terminal-check';
-        check.setAttribute('aria-hidden', 'true');
-        content.append(check);
+  function makeLine(row) {
+    const element = document.createElement('li');
+    const stamp = document.createElement('time');
+    stamp.dateTime = new Date(row.at).toISOString();
+    stamp.textContent = time.format(Date.parse(row.at));
+    stamp.title = stamp.dateTime;
+    const category = document.createElement('span');
+    category.className = 'home-terminal-category';
+    category.textContent = row.category;
+    element.dataset.category = row.category;
+    const content = document.createElement('span');
+    content.className = 'home-terminal-content';
+    const message = document.createElement('span');
+    message.textContent = row.message;
+    content.append(message);
+    if (row.completed) {
+      const check = document.createElement('span');
+      check.className = 'home-terminal-check';
+      check.setAttribute('aria-hidden', 'true');
+      content.append(check);
+    }
+    element.append(stamp, category, content);
+    return element;
+  }
+
+  function paint(keys, animate = false) {
+    const top = viewport.scrollTop;
+    const anchor = following ? null : [...list.children].find(node =>
+      node.offsetTop + node.offsetHeight > top);
+    const offset = anchor?.offsetTop ?? 0;
+    const created = [];
+    for (const [key, node] of rendered) {
+      if (!history.has(key)) {
+        node.remove();
+        rendered.delete(key);
       }
-      element.append(stamp, category, content);
-      events.set(key, {at, element});
-      additions.push({key, content});
     }
-    if (!additions.length) return;
-    events = new Map([...events].sort((a, b) => b[1].at - a[1].at).slice(0, maxEvents));
-    if (previous.size === events.size && [...previous.keys()].every(key => events.has(key))) return;
-    const anchor = [...events.values()].find(row => row.element.parentNode === list)?.element;
-    const previousOffset = anchor?.offsetTop ?? 0;
-    const previousScroll = viewport.scrollTop;
-    for (const [key, row] of previous) {
-      if (!events.has(key)) row.element.remove();
+    let next = null;
+    for (const [key, row] of [...history].reverse()) {
+      let node = rendered.get(key);
+      if (!node && keys.has(key)) {
+        node = makeLine(row);
+        list.insertBefore(node, next);
+        rendered.set(key, node);
+        created.push(node);
+      }
+      if (node) next = node;
     }
-    let next = list.firstElementChild;
-    for (const {element} of events.values()) {
-      if (element.parentNode !== list) list.insertBefore(element, next);
-      next = element.nextElementSibling;
+    empty.hidden = rendered.size > 0;
+    if (following && active()) {
+      autoScrolling = animate && !atBottom();
+      viewport.scrollTo({top: viewport.scrollHeight, behavior: autoScrolling ? 'smooth' : 'instant'});
+    } else if (anchor?.isConnected) {
+      viewport.scrollTop = top + anchor.offsetTop - offset;
     }
-    empty.hidden = true;
-    if (animate && !reducedMotion.matches) {
-      additions.filter(({key}) => events.has(key)).forEach(({content}, index) => {
-        const delay = Math.min(index, 10) * 65;
-        content.firstElementChild.animate([
+    if (animate) {
+      for (const node of created) {
+        node.querySelector('.home-terminal-content > span').animate([
           {clipPath: 'inset(0 100% 0 0)', opacity: 0.45},
           {clipPath: 'inset(0 0 0 0)', opacity: 1},
-        ], {delay, duration: 360, easing: 'steps(14, end)', fill: 'backwards'});
-        content.querySelector('.home-terminal-check')?.animate([
-          {opacity: 0, transform: 'scale(.7)'}, {opacity: 1, transform: 'scale(1)'},
-        ], {delay: delay + 300, duration: 180, fill: 'backwards'});
-      });
+        ], {duration: 350, easing: 'steps(14, end)'});
+      }
     }
-    if (follow) {
-      viewport.scrollTo({top: 0, behavior: previous.size && !reducedMotion.matches ? 'smooth' : 'instant'});
-    } else if (anchor) {
-      viewport.scrollTop = previousScroll + anchor.offsetTop - previousOffset;
+  }
+
+  function drain() {
+    if (!active() || renderTimer || !pending.size) return;
+    if (reducedMotion.matches) {
+      paint(pending);
+      pending.clear();
+      return;
     }
+    const key = pending.values().next().value;
+    pending.delete(key);
+    paint(new Set([key]), true);
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      drain();
+    }, 480);
+  }
+
+  function recordEvents(rows, servedAt, animate, persist = true) {
+    const previous = history;
+    const additions = new Map();
+    const newest = timestamp([...previous.values()].at(-1)?.at);
+    for (const row of rows) {
+      const at = timestamp(row?.at);
+      const category = aliases.get(row?.category) ?? row?.category;
+      if (!categories.has(category) || !Number.isFinite(at) || at > servedAt ||
+          typeof row.message !== 'string' || !row.message.trim() || row.message.length > 180) continue;
+      if (row.category === 'SOL' && row.message.startsWith('No SOL entry assessments')) continue;
+      const message = present(row.message);
+      const key = JSON.stringify([at, category, message]);
+      if (!previous.has(key)) additions.set(key, {at: row.at, category, message, completed: row.completed === true});
+    }
+    if (!additions.size) return;
+    history = new Map([...previous, ...additions].sort((a, b) => timestamp(a[1].at) - timestamp(b[1].at)).slice(-maxEvents));
+    if (history.size === previous.size && [...history.keys()].every(key => previous.has(key))) return;
+
+    const immediate = new Set();
+    for (const [key, row] of history) {
+      if (!additions.has(key)) continue;
+      if (animate && (!Number.isFinite(newest) || timestamp(row.at) >= newest)) pending.add(key);
+      else immediate.add(key);
+    }
+    pending = new Set([...history.keys()].filter(key => pending.has(key)));
+    // Keep history visible when a full rolling buffer replaces the old one.
+    if (!immediate.size && ![...rendered.keys()].some(key => history.has(key)) && pending.size) {
+      const key = pending.values().next().value;
+      pending.delete(key);
+      immediate.add(key);
+    }
+    if (immediate.size || rendered.size + pending.size > history.size) paint(immediate);
+    if (persist) {
+      try { localStorage.setItem(storageKey, JSON.stringify([...history.values()])); } catch {}
+    }
+    drain();
+  }
+
+  function restore() {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const rows = raw && raw.length <= 40000 ? JSON.parse(raw) : null;
+      if (Array.isArray(rows) && rows.length <= maxEvents) recordEvents(rows, Date.now(), false, false);
+    } catch {}
   }
 
   async function refresh() {
@@ -154,13 +221,19 @@
       if (data?.version !== 'live-research-activity-v1' || data.mode !== 'bybit_live' || data.read_only !== true ||
           !['CURRENT', 'STALE', 'UNAVAILABLE'].includes(data.availability) || !Number.isFinite(servedAt) ||
           (data.availability !== 'UNAVAILABLE' && !Number.isFinite(expiresAt)) ||
-          !Array.isArray(data.events) || data.events.length > 24) throw Error('invalid_research_telemetry');
+          !Array.isArray(data.events) || data.events.length > maxEvents) throw Error('invalid_research_telemetry');
       if (!active()) return;
-      const animate = telemetry !== null && data.availability === 'CURRENT' && servedAt < expiresAt;
-      telemetry = {availability: data.availability, servedAt, expiresAt, receivedAt: performance.now(),
+      const components = Object.values(data.components || {}).slice(0, 8).flatMap(row => {
+        const deadline = timestamp(row?.expires_at);
+        return row && typeof row.label === 'string' && row.label.length <= 32 && Number.isFinite(deadline) ?
+          [{label: row.label, state: row.state, expiresAt: deadline,
+            note: typeof row.note === 'string' ? row.note.slice(0, 100) : ''}] : [];
+      });
+      const animate = telemetry !== null && !reducedMotion.matches;
+      telemetry = {availability: data.availability, servedAt, expiresAt, receivedAt: performance.now(), components,
         phase: phases.has(data.phase) ? data.phase : '',
         nextAssessmentAt: timestamp(data.next_assessment_at),
-        note: typeof data.note === 'string' && data.note.length <= 120 ? data.note : 'Waiting for new worker activity.'};
+        note: typeof data.note === 'string' ? data.note.slice(0, 220) : 'Waiting for new worker activity.'};
       failed = false;
       retryDelay = pollInterval;
       recordEvents(data.events, servedAt, animate);
@@ -174,15 +247,19 @@
       request = null;
       if (active()) {
         renderStatus();
-        timer = setTimeout(refresh, retryDelay);
+        pollTimer = setTimeout(refresh, retryDelay);
       }
     }
   }
 
   function sync() {
-    clearTimeout(timer);
+    clearTimeout(pollTimer);
+    clearTimeout(renderTimer);
+    renderTimer = null;
     if (active()) {
+      if (following) viewport.scrollTop = viewport.scrollHeight;
       renderStatus();
+      drain();
       refresh();
     } else {
       clearTimeout(statusTimer);
@@ -196,15 +273,43 @@
       const frame = frames.find(item => item.label === '15 Min' && item.state === 'CURRENT');
       if (!frame || !Number.isInteger(frame.covered) || frame.covered <= 0) return;
       const message = `Market context · 15m Bybit breadth: ${frame.up}% rising, ${frame.down}% falling · ${frame.covered}/${frame.tracked} instruments covered.`;
-      recordEvents([{at: frame.source, category: 'ANALYSIS', message}], now, active() && list.childElementCount > 0);
+      recordEvents([{at: frame.source, category: 'ANALYSIS', message, completed: true}], now, active() && rendered.size > 0);
     },
   });
 
+  function manualScroll() {
+    if (autoScrolling) {
+      autoScrolling = false;
+      viewport.scrollTo({top: viewport.scrollTop, behavior: 'instant'});
+    }
+    following = false;
+    viewport.classList.add('is-scrolling');
+    clearTimeout(scrollbarTimer);
+    scrollbarTimer = setTimeout(() => {
+      viewport.classList.remove('is-scrolling');
+      if (atBottom()) following = true;
+    }, 1000);
+  }
+
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
-  viewport.addEventListener('scroll', () => { following = atTop(); }, {passive: true});
+  for (const event of ['wheel', 'touchstart', 'pointerdown']) {
+    viewport.addEventListener(event, manualScroll, {passive: true});
+  }
+  viewport.addEventListener('keydown', event => {
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) manualScroll();
+  });
+  viewport.addEventListener('scroll', () => {
+    if (atBottom()) {
+      autoScrolling = false;
+      following = true;
+    } else if (!autoScrolling) {
+      following = false;
+    }
+  }, {passive: true});
   new ResizeObserver(() => {
-    if (following && active()) viewport.scrollTop = 0;
+    if (following && !autoScrolling && active()) viewport.scrollTop = viewport.scrollHeight;
   }).observe(viewport);
   document.addEventListener('visibilitychange', sync);
+  restore();
   sync();
 })();
