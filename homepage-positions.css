@@ -153,10 +153,12 @@
   padding:13px 14px 11px; border:1px solid #138da0; border-radius:10px;
   background:radial-gradient(ellipse at 0 0,#092430 0%,#06121d 38%,#040d16 100%);
   color:#c8deeb; box-shadow:0 0 15px #00c6e51a,inset 0 0 24px #00bdd309;
-  font:12px/1.55 ui-monospace,Consolas,"Liberation Mono",monospace;
+  font-size:12px; line-height:1.55;
 }
-#home .home-terminal-header { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding-bottom:10px; border-bottom:1px solid #174254; }
-#home #v4-overview .home-terminal-header h3 { margin:0; color:#adecf8; font:700 clamp(16px,10cqi,22px)/1.2 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
+#home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid #174254; }
+#home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#adecf8; }
+#home #v4-overview .home-terminal-header h3 { flex:1; min-width:0; margin:0; color:var(--text); font-size:clamp(16px,10cqi,22px); line-height:1.2; overflow-wrap:anywhere; }
+#home :is(.home-terminal-status,.home-terminal-executed,.home-terminal-viewport,.home-terminal-footer) { font-family:ui-monospace,Consolas,"Liberation Mono",monospace; }
 #home .home-terminal-executed { position:absolute; z-index:1; inset-inline-end:0; top:0; background:#0c2827; color:#54f0b7; border:1px solid #208966; border-radius:4px; padding:1px 5px; font-size:10px; font-weight:700; white-space:nowrap; }
 #home .home-terminal-status { color:#a4b7c6; font-size:10px; font-weight:700; white-space:nowrap; }
 #home .home-terminal-status::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
