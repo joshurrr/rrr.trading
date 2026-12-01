@@ -44,10 +44,12 @@ mount.querySelectorAll('.intelligence-navigation').forEach(nav => {
 });
 // One presentation clock and hero selection for every page. Existing universe
 // renderers supply their saved responses; informational pages use the same public feed.
-// Regular cash-equity hours for Tokyo, London and New York, in local minutes
-// since midnight. Exchange holidays and special hours are outside this schedule.
+// Regular cash-equity hours in each exchange's local minutes since midnight.
+// Exchange holidays and special hours are outside this schedule.
 const sessions = [
+  ['AUSTRALIA', 'AUSTRALIAN SESSION', 'Australian', 'Australia/Sydney', [[10 * 60, 16 * 60]]],
   ['ASIA', 'ASIAN SESSION', 'Asian', 'Asia/Tokyo', [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]]],
+  ['ASIA', 'ASIAN SESSION', 'Asian', 'Asia/Hong_Kong', [[9 * 60 + 30, 12 * 60], [13 * 60, 16 * 60]]],
   ['EUROPE', 'EUROPEAN SESSION', 'European', 'Europe/London', [[8 * 60, 16 * 60 + 30]]],
   ['US', 'US SESSION', 'US', 'America/New_York', [[9 * 60 + 30, 16 * 60]]],
 ].map(([region, label, market, timeZone, windows]) => ({
@@ -62,8 +64,8 @@ const openSessions = now => sessions.filter(({clock, windows}) => {
   return weekday !== 'Sat' && weekday !== 'Sun'
     && windows.some(([open, close]) => localMinute >= open && localMinute < close);
 });
-const activeSessions = (now = new Date()) => openSessions(now).map(({region}) => region);
-// During overlaps, show the later regional session (US, then Europe, then Asia).
+const activeSessions = (now = new Date()) => [...new Set(openSessions(now).map(({region}) => region))];
+// During overlaps, give priority to the US, Europe, Asia, then Australia.
 const sessionName = (now = new Date()) => openSessions(now).at(-1)?.label ?? 'MARKETS CLOSED';
 const brisbaneClock = new Intl.DateTimeFormat('en-AU', {
   timeZone: 'Australia/Brisbane', weekday: 'long', day: '2-digit', month: 'short',
@@ -79,8 +81,8 @@ const updateSession = () => {
   const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()} AEST`;
   if (heading.textContent !== title) heading.textContent = title;
 
-  const openMarkets = openSessions(now).map(({market}) => market);
-  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'All Markets Closed - Derivatives are flapping in the wind';
+  const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];
+  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'Regular stock market sessions closed';
   if (marketStatus.textContent !== status) marketStatus.textContent = status;
 };
 // Align every page to the same UTC minute boundary rather than page-load time.
