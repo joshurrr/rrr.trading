@@ -78,7 +78,7 @@ const updateSession = () => {
   const {weekday, day, month, hour, minute, dayPeriod} = Object.fromEntries(
     brisbaneClock.formatToParts(now).map(({type, value}) => [type, value])
   );
-  const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()} AEST`;
+  const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()}`;
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];
