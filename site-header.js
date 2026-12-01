@@ -74,6 +74,7 @@ const brisbaneClock = new Intl.DateTimeFormat('en-AU', {
 });
 const heading = mount.querySelector('.header-session-title');
 const marketStatus = mount.querySelector('#header-market-status');
+const marketList = new Intl.ListFormat('en-AU', { type: 'conjunction' });
 const updateSession = () => {
   const now = new Date();
   const {weekday, day, month, hour, minute, dayPeriod} = Object.fromEntries(
@@ -83,7 +84,7 @@ const updateSession = () => {
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];
-  const status = openMarkets.length ? `${openMarkets.join(' and ')} markets open` : 'Regular stock market sessions closed';
+  const status = openMarkets.length ? `${marketList.format(openMarkets)} markets are open and trading` : 'Regular stock market sessions are closed';
   if (marketStatus.textContent !== status) marketStatus.textContent = status;
 };
 function startCalendarBanner() {

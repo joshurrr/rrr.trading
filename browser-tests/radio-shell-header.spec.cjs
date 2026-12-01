@@ -52,28 +52,29 @@ for (const width of [701, 1440]) {
 }
 
 test('hero shows the Brisbane clock and regular market sessions on separate lines', async ({ page }) => {
-  const closed = 'Regular stock market sessions closed';
+  const closed = 'Regular stock market sessions are closed';
   const cases = [
     ['2026-11-15T07:52:00+10:00', 'SUNDAY - 15 NOV 07:52am', closed],
     ['2026-11-15T10:11:00+10:00', 'SUNDAY - 15 NOV 10:11am', closed],
-    ['2026-11-14T06:59:59+10:00', 'SATURDAY - 14 NOV 06:59am', 'US markets open'],
+    ['2026-11-14T06:59:59+10:00', 'SATURDAY - 14 NOV 06:59am', 'US markets are open and trading'],
     ['2026-11-14T07:00:00+10:00', 'SATURDAY - 14 NOV 07:00am', closed],
     ['2026-11-16T07:00:00+10:00', 'MONDAY - 16 NOV 07:00am', closed],
-    ['2026-11-16T09:00:00+10:00', 'MONDAY - 16 NOV 09:00am', 'Australian markets open'],
-    ['2026-11-16T10:00:00+10:00', 'MONDAY - 16 NOV 10:00am', 'Australian and Asian markets open'],
-    ['2026-11-16T13:30:00+10:00', 'MONDAY - 16 NOV 01:30pm', 'Australian and Asian markets open'],
-    ['2026-11-16T15:00:00+10:00', 'MONDAY - 16 NOV 03:00pm', 'Asian markets open'],
-    ['2026-11-16T18:00:00+10:00', 'MONDAY - 16 NOV 06:00pm', 'European markets open'],
-    ['2026-11-16T23:30:00+10:00', 'MONDAY - 16 NOV 11:30pm', 'European markets open'],
-    ['2026-11-17T00:30:00+10:00', 'TUESDAY - 17 NOV 12:30am', 'European and US markets open'],
+    ['2026-11-16T09:00:00+10:00', 'MONDAY - 16 NOV 09:00am', 'Australian markets are open and trading'],
+    ['2026-11-16T10:00:00+10:00', 'MONDAY - 16 NOV 10:00am', 'Australian and Asian markets are open and trading'],
+    ['2026-11-16T13:30:00+10:00', 'MONDAY - 16 NOV 01:30pm', 'Australian and Asian markets are open and trading'],
+    ['2026-11-16T15:00:00+10:00', 'MONDAY - 16 NOV 03:00pm', 'Asian markets are open and trading'],
+    ['2026-11-16T18:00:00+10:00', 'MONDAY - 16 NOV 06:00pm', 'European markets are open and trading'],
+    ['2026-11-16T23:30:00+10:00', 'MONDAY - 16 NOV 11:30pm', 'European markets are open and trading'],
+    ['2026-11-17T00:30:00+10:00', 'TUESDAY - 17 NOV 12:30am', 'European and US markets are open and trading'],
+    ['2026-08-04T17:30:00+10:00', 'TUESDAY - 04 AUG 05:30pm', 'Asian and European markets are open and trading'],
     // Friday close moves one Brisbane hour when US daylight saving starts.
-    ['2026-03-07T06:30:00+10:00', 'SATURDAY - 07 MAR 06:30am', 'US markets open'],
+    ['2026-03-07T06:30:00+10:00', 'SATURDAY - 07 MAR 06:30am', 'US markets are open and trading'],
     ['2026-03-14T06:30:00+10:00', 'SATURDAY - 14 MAR 06:30am', closed],
     // The Brisbane opening hour also shifts across the November transition.
-    ['2026-10-30T23:30:00+10:00', 'FRIDAY - 30 OCT 11:30pm', 'European and US markets open'],
-    ['2026-11-02T23:30:00+10:00', 'MONDAY - 02 NOV 11:30pm', 'European markets open'],
+    ['2026-10-30T23:30:00+10:00', 'FRIDAY - 30 OCT 11:30pm', 'European and US markets are open and trading'],
+    ['2026-11-02T23:30:00+10:00', 'MONDAY - 02 NOV 11:30pm', 'European markets are open and trading'],
     ['2026-11-30T01:46:00+10:00', 'MONDAY - 30 NOV 01:46am', closed],
-    ['2026-12-01T13:08:00+10:00', 'TUESDAY - 01 DEC 01:08pm', 'Australian and Asian markets open'],
+    ['2026-12-01T13:08:00+10:00', 'TUESDAY - 01 DEC 01:08pm', 'Australian and Asian markets are open and trading'],
   ];
 
   await page.clock.install({ time: new Date('2026-11-15T07:51:00+10:00') });
@@ -92,7 +93,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
 
   await page.clock.setSystemTime(new Date('2026-11-14T06:59:00+10:00'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(marketStatus).toHaveText('US markets open');
+  await expect(marketStatus).toHaveText('US markets are open and trading');
   await page.clock.runFor(60_000);
   await expect(heading).toHaveText('ITS SATURDAY - 14 NOV 07:00am');
   await expect(marketStatus).toHaveText(closed);
@@ -100,7 +101,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
   await page.clock.setSystemTime(new Date('2026-11-30T23:59:00+10:00'));
   await page.clock.runFor(60_000);
   await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 12:00am');
-  await expect(marketStatus).toHaveText('European markets open');
+  await expect(marketStatus).toHaveText('European markets are open and trading');
   const headingBox = await heading.boundingBox();
   expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
 });
@@ -173,7 +174,7 @@ test.describe('mobile pages', () => {
       const heading = page.locator('.header-session-title');
       const marketStatus = page.locator('#header-market-status');
       await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 01:08pm');
-      await expect(marketStatus).toHaveText('Australian and Asian markets open');
+      await expect(marketStatus).toHaveText('Australian and Asian markets are open and trading');
       const headingBox = await heading.boundingBox();
       expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
       expect(await heading.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width);
