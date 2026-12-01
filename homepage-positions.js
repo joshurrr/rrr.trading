@@ -206,7 +206,7 @@
     const animate=terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
     const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
-    const showTerminal=!loading&&live&&state!=='UNAVAILABLE';
+    const showTerminal=!loading&&live;
     list.dataset.layout=showTerminal&&items.length?'with-research':'positions';
     if(terminal) {
       if(terminal.hidden===showTerminal)terminal.hidden=!showTerminal;
