@@ -9,7 +9,8 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
-  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE', 'WORKER']);
+  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE']);
+  const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
   const legacyCategories = new Map([
     ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
     ['MOMENTUM', 'ANALYSIS'], ['BREAKOUT', 'ANALYSIS'], ['RANKING', 'RANK'], ['SOL', 'AI'],
@@ -20,7 +21,6 @@
   });
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const maxEvents = 32;
-  const maxWorkerEvents = 8;
   const pollInterval = 15000;
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   let events = new Map();
@@ -29,6 +29,8 @@
   let retryDelay = pollInterval;
   let timer, statusTimer, request;
   const active = () => !terminal.hidden && !document.hidden;
+  const atBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
+  let following = true;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 
   function renderStatus() {
@@ -37,30 +39,41 @@
     const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
     let label = 'CONNECTING';
     let message = 'Connecting to worker telemetry.';
+    let phase = '';
     if (failed || telemetry?.availability === 'UNAVAILABLE') {
       label = 'UNAVAILABLE';
       message = events.size ? 'Telemetry unavailable. Showing last recorded events.' : 'Worker telemetry is currently unavailable.';
     } else if (current) {
-      label = 'LIVE';
-      message = telemetry.nextAssessmentAt > now ?
-        'Waiting for the next scheduled assessment window · ' + time.format(telemetry.nextAssessmentAt) + ' AEST' :
-        telemetry.note;
-      const updateAt = telemetry.nextAssessmentAt > now ?
-        Math.min(telemetry.expiresAt, telemetry.nextAssessmentAt) : telemetry.expiresAt;
-      if (active()) statusTimer = setTimeout(renderStatus, updateAt - now);
+      phase = telemetry.phase;
+      label = phase === 'DEGRADED' || phase === 'DISABLED' ? phase : 'LIVE';
+      message = telemetry.note;
+      let delay = telemetry.expiresAt - now;
+      const remaining = telemetry.nextAssessmentAt - now;
+      if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
+        const seconds = Math.ceil(remaining / 1000);
+        const countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+        message = (phase === 'MONITORING' ? 'Monitoring markets' : message.replace(/\.$/, '')) +
+          ' · Next AI assessment in ' + countdown;
+        delay = Math.min(delay, remaining % 1000 || 1000);
+      } else if (label === 'LIVE' && remaining <= 0 && phase !== 'RESEARCHING') {
+        message = 'Waiting for research activity from the current window.';
+      }
+      if (active()) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
     } else if (telemetry) {
       label = 'STALE';
       message = events.size ? 'Worker telemetry is stale. Showing last recorded events.' : 'Worker telemetry is stale.';
     }
     terminal.dataset.state = label;
+    terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
-    note.textContent = present(message);
+    if (note.textContent !== present(message)) note.textContent = present(message);
   }
 
-  function recordEvents(rows, servedAt) {
-    let changed = false;
-    const previousKeys = [...events.keys()];
-    const follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
+  function recordEvents(rows, servedAt, animate) {
+    const additions = [];
+    const previous = events;
+    events = new Map(previous);
+    const follow = atBottom();
     for (const row of rows) {
       const at = timestamp(row?.at);
       const label = legacyCategories.get(row?.category) ?? row?.category;
@@ -78,28 +91,50 @@
       category.className = 'home-terminal-category';
       category.textContent = label;
       element.dataset.category = label;
+      const content = document.createElement('span');
+      content.className = 'home-terminal-content';
       const message = document.createElement('span');
       message.textContent = present(row.message);
-      element.append(stamp, category, message);
+      content.append(message);
+      if (row.completed === true) {
+        const check = document.createElement('span');
+        check.className = 'home-terminal-check';
+        check.setAttribute('aria-hidden', 'true');
+        content.append(check);
+      }
+      element.append(stamp, category, content);
       events.set(key, {at, element});
-      changed = true;
+      additions.push({key, content});
     }
-    if (!changed) return;
-    const ordered = [...events].sort((a, b) => a[1].at - b[1].at);
-    let workersToDrop = ordered.filter(([, row]) => row.element.dataset.category === 'WORKER').length - maxWorkerEvents;
-    events = new Map(ordered.filter(([, row]) => {
-      if (row.element.dataset.category !== 'WORKER' || workersToDrop <= 0) return true;
-      workersToDrop -= 1;
-      return false;
-    }).slice(-maxEvents));
-    if (previousKeys.length === events.size && previousKeys.every(key => events.has(key))) return;
+    if (!additions.length) return;
+    events = new Map([...events].sort((a, b) => a[1].at - b[1].at).slice(-maxEvents));
+    if (previous.size === events.size && [...previous.keys()].every(key => events.has(key))) return;
     const anchor = [...events.values()].find(row => row.element.parentNode === list)?.element;
     const previousOffset = anchor?.offsetTop ?? 0;
     const previousScroll = viewport.scrollTop;
-    list.replaceChildren(...[...events.values()].map(row => row.element));
+    for (const [key, row] of previous) {
+      if (!events.has(key)) row.element.remove();
+    }
+    let next = null;
+    for (const {element} of [...events.values()].reverse()) {
+      if (element.parentNode !== list) list.insertBefore(element, next);
+      next = element;
+    }
     empty.hidden = true;
+    if (animate && !reducedMotion.matches) {
+      additions.filter(({key}) => events.has(key)).forEach(({content}, index) => {
+        const delay = Math.min(index, 10) * 65;
+        content.firstElementChild.animate([
+          {clipPath: 'inset(0 100% 0 0)', opacity: 0.45},
+          {clipPath: 'inset(0 0 0 0)', opacity: 1},
+        ], {delay, duration: 360, easing: 'steps(14, end)', fill: 'backwards'});
+        content.querySelector('.home-terminal-check')?.animate([
+          {opacity: 0, transform: 'scale(.7)'}, {opacity: 1, transform: 'scale(1)'},
+        ], {delay: delay + 300, duration: 180, fill: 'backwards'});
+      });
+    }
     if (follow) {
-      viewport.scrollTo({top: viewport.scrollHeight, behavior: previousKeys.length && !reducedMotion.matches ? 'smooth' : 'instant'});
+      viewport.scrollTo({top: viewport.scrollHeight, behavior: previous.size && !reducedMotion.matches ? 'smooth' : 'instant'});
     } else if (anchor) {
       viewport.scrollTop = previousScroll + anchor.offsetTop - previousOffset;
     }
@@ -121,12 +156,14 @@
           (data.availability !== 'UNAVAILABLE' && !Number.isFinite(expiresAt)) ||
           !Array.isArray(data.events) || data.events.length > 24) throw Error('invalid_research_telemetry');
       if (!active()) return;
+      const animate = telemetry !== null && data.availability === 'CURRENT' && servedAt < expiresAt;
       telemetry = {availability: data.availability, servedAt, expiresAt, receivedAt: performance.now(),
+        phase: phases.has(data.phase) ? data.phase : '',
         nextAssessmentAt: timestamp(data.next_assessment_at),
         note: typeof data.note === 'string' && data.note.length <= 120 ? data.note : 'Waiting for new worker activity.'};
       failed = false;
       retryDelay = pollInterval;
-      recordEvents(data.events, servedAt);
+      recordEvents(data.events, servedAt, animate);
     } catch {
       if (active()) {
         failed = true;
@@ -159,11 +196,15 @@
       const frame = frames.find(item => item.label === '15 Min' && item.state === 'CURRENT');
       if (!frame || !Number.isInteger(frame.covered) || frame.covered <= 0) return;
       const message = `Market context · 15m Bybit breadth: ${frame.up}% rising, ${frame.down}% falling · ${frame.covered}/${frame.tracked} instruments covered.`;
-      recordEvents([{at: frame.source, category: 'ANALYSIS', message}], now);
+      recordEvents([{at: frame.source, category: 'ANALYSIS', message}], now, active() && list.childElementCount > 0);
     },
   });
 
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
+  viewport.addEventListener('scroll', () => { following = atBottom(); }, {passive: true});
+  new ResizeObserver(() => {
+    if (following && active()) viewport.scrollTop = viewport.scrollHeight;
+  }).observe(viewport);
   document.addEventListener('visibilitychange', sync);
   sync();
 })();

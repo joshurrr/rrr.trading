@@ -162,7 +162,7 @@
 #home .home-terminal-status::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-status { color:#54f0b7; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-status::before { box-shadow:0 0 7px #54f07e8c; animation:home-terminal-pulse 2.8s ease-in-out infinite; }
-#home .home-research-terminal[data-state="STALE"] .home-terminal-status { color:#f0c778; }
+#home .home-research-terminal:is([data-state="STALE"], [data-state="DEGRADED"]) .home-terminal-status { color:#f0c778; }
 #home .home-terminal-viewport { position:relative; min-height:0; contain:size; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-color:#246576 transparent; }
 #home .home-terminal-viewport:focus-visible { outline:2px solid #80e8ff; outline-offset:-2px; }
 #home .home-terminal-events { list-style:none; margin:0; padding:4px 6px 4px 0; }
@@ -176,16 +176,23 @@
 #home .home-terminal-events [data-category="REJECTED"] .home-terminal-category { color:#f0c778; }
 #home .home-terminal-events [data-category="APPROVED"] .home-terminal-category { color:#73e3b9; }
 #home .home-terminal-events [data-category="TRADE"] .home-terminal-category { color:#46ffaa; }
-#home .home-terminal-events [data-category="WORKER"] .home-terminal-category { color:#69d7b7; }
+#home .home-terminal-content > :first-child { display:inline-block; }
+#home .home-terminal-check { display:inline-block; margin-inline-start:.5em; color:#54f0b7; }
+#home .home-terminal-check::before { content:"✓"; }
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
-#home .home-terminal-footer { display:flex; align-items:baseline; gap:8px; min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
-#home .home-terminal-cursor { flex:0 0 6px; height:10px; background:#6de5ec; opacity:.55; }
+#home .home-terminal-footer { min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
+#home .home-terminal-cursor { display:inline-block; width:6px; height:10px; margin-inline-start:6px; vertical-align:-1px; background:#6de5ec; opacity:.55; }
+#home .home-research-terminal:not([data-state="LIVE"]) .home-terminal-cursor { display:none; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-cursor { animation:home-terminal-blink 1.6s step-end infinite; }
+#home .home-terminal-progress { display:none; width:.75em; height:.75em; margin-inline-end:6px; border:1px solid #246576; border-top-color:#6de5ec; border-radius:50%; }
+#home .home-research-terminal[data-phase="RESEARCHING"] .home-terminal-progress { display:inline-block; animation:home-terminal-spin 1s linear infinite; }
 @keyframes home-terminal-pulse { 50% { opacity:.32; } }
 @keyframes home-terminal-blink { 50% { opacity:0; } }
+@keyframes home-terminal-spin { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) {
   #home .home-research-terminal[data-state="LIVE"] .home-terminal-status::before,
-  #home .home-research-terminal[data-state="LIVE"] .home-terminal-cursor { animation:none; }
+  #home .home-research-terminal[data-state="LIVE"] .home-terminal-cursor,
+  #home .home-research-terminal[data-phase="RESEARCHING"] .home-terminal-progress { animation:none; }
 }
 @container (max-width:340px) {
   #home .home-terminal-events li { grid-template-columns:8ch minmax(0,1fr); }

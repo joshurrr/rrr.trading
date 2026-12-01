@@ -16,7 +16,7 @@ function activity(overrides = {}) {
   return {
     version: 'live-research-activity-v1', mode: 'bybit_live', read_only: true,
     availability: 'CURRENT', served_at: iso(0), expires_at: iso(300000), next_assessment_at: iso(180000),
-    note: 'Waiting for new worker activity.', events: [], ...overrides,
+    phase: 'WAITING', note: 'Research cycle complete.', events: [], ...overrides,
   };
 }
 
@@ -69,7 +69,7 @@ for (const count of [0, 1, 2, 6]) {
       { at: iso(-10000), category: 'BREAKOUT', message: 'Reviewed closed candles for breakout levels on 15 instruments.' },
       { at: iso(-10000), category: 'RANKING', message: 'Ranked 12 candidates by entry setup quality.' },
       { at: iso(-10000), category: 'SOL', message: 'No SOL entry assessments were recorded in this window.' },
-      { at: iso(-10000), category: 'AI', message: 'BTCUSDT was reviewed by AI.' },
+      { at: iso(-10000), category: 'AI', message: 'BTCUSDT was reviewed by AI.', completed: true },
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
@@ -80,6 +80,7 @@ for (const count of [0, 1, 2, 6]) {
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
+    await expect(terminal.locator('[data-category="AI"] .home-terminal-check')).toBeVisible();
     await expect(terminal).not.toContainText('entry assessments were recorded');
     await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
     const card = await bounds(terminal);
@@ -121,6 +122,8 @@ for (const count of [0, 1, 2, 6]) {
       expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
     }
     expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+    await expect.poll(() => terminal.getByRole('region').evaluate(
+      node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
     if (count === 1) {
       near(cards[0].height, cards[1].height);
       await page.locator('#home-demo-positions').screenshot({ path: '.runtime/home-research-mobile.png' });
@@ -142,6 +145,14 @@ test('terminal shows observed market context when entry research is empty', asyn
 
 test('terminal deduplicates, follows new activity, respects reading position and survives failure', async ({ page }) => {
   await page.clock.install();
+  await page.addInitScript(() => {
+    window.researchAnimations = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.parentElement?.classList.contains('home-terminal-content')) window.researchAnimations++;
+      return animate.apply(this, args);
+    };
+  });
   const firstAt = iso(-120000);
   const event = (index, at) => ({ at, category: 'TECHNICAL', message: `Saved technical evidence for fixture ${index} during the assessment window.` });
   const initial = Array.from({ length: 18 }, (_, index) => event(index, firstAt));
@@ -155,7 +166,13 @@ test('terminal deduplicates, follows new activity, respects reading position and
   const viewport = terminal.getByRole('region');
   const bottom = () => viewport.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   await expect(status).toHaveText('LIVE');
-  await expect(terminal).toContainText('Waiting for the next scheduled assessment window');
+  await expect(terminal).toContainText(/Next AI assessment in 0[23]:\d{2}/);
+  const note = terminal.locator('.home-terminal-note');
+  const countdown = await note.textContent();
+  await page.clock.fastForward(1250);
+  await expect(note).not.toHaveText(countdown);
+  await expect(terminal.locator('.home-terminal-progress')).toBeHidden();
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
   await expect(entries).toHaveCount(19);
   await expect(terminal).toContainText(html);
   await expect(terminal.locator('img')).toHaveCount(0);
@@ -169,14 +186,18 @@ test('terminal deduplicates, follows new activity, respects reading position and
     };
   });
 
-  reply = activity({ events: [
+  reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress', next_assessment_at: null, events: [
     ...Array.from({ length: 14 }, (_, index) => event(index + 18, iso(-60000))),
+    { ...event(32, iso(-59000)), completed: true },
     { at: iso(-59000), category: 'WORKER', message: 'Position protection pass checked 2 open positions.' },
   ] });
   await page.clock.fastForward(15001);
   await expect(entries).toHaveCount(32);
-  await expect(entries.last()).toContainText('Position protection pass checked 2 open positions.');
-  await expect(entries.last()).toHaveAttribute('data-category', 'WORKER');
+  await expect(entries.last()).toContainText('fixture 32');
+  await expect(entries.last().locator('.home-terminal-check')).toBeVisible();
+  await expect(terminal.locator('.home-terminal-progress')).toBeVisible();
+  await expect(terminal).not.toContainText('Position protection pass checked');
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(16);
   await expect(viewport).toHaveAttribute('data-last-scroll-behavior', 'smooth');
   await expect.poll(bottom).toBeLessThan(2);
   await viewport.evaluate(node => { node.scrollTop = 100; });
@@ -184,6 +205,7 @@ test('terminal deduplicates, follows new activity, respects reading position and
   await page.clock.fastForward(15001);
   await expect(entries.last()).toContainText('fixture 33');
   await expect.poll(bottom).toBeGreaterThan(24);
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(17);
 
   reply = activity({ expires_at: iso(1000), events: reply.events });
   await page.clock.fastForward(15001);
@@ -191,6 +213,7 @@ test('terminal deduplicates, follows new activity, respects reading position and
   await page.clock.fastForward(1200);
   await expect(status).toHaveText('STALE');
   await expect(entries).toHaveCount(32);
+  expect(await page.evaluate(() => window.researchAnimations)).toBe(17);
 
   reply = 503;
   await page.clock.fastForward(15000);
@@ -208,7 +231,7 @@ test('terminal deduplicates, follows new activity, respects reading position and
   await page.clock.fastForward(30001);
   await expect(status).toHaveText('LIVE');
   await expect(entries.last()).toContainText('fixture 34');
-  await expect(terminal.locator('[data-category="WORKER"]')).toHaveCount(8);
+  await expect(terminal).not.toContainText('Bybit refreshed open-position');
   await expect(terminal).toContainText('fixture 33');
   expect(terminalRequests).toEqual(Array(6).fill('GET'));
   expect(errors).toEqual([]);
