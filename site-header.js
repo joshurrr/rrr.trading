@@ -26,7 +26,7 @@ const assetLinks = [
 ];
 mount.innerHTML = `<a class="skip" href="${document.getElementById('overview-main') ? '#overview-main' : '#main'}">Skip to content</a><header class="site-header shell">
 <a class="brand" href="https://rrr.trading/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
-<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><small id="radio-status" class="visually-hidden" role="status">Press play to listen.</small><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i>Live trading music</span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" hidden><span class="header-announcement-title"></span><time></time></a>' : ''}<div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
+<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" hidden><span class="header-announcement-title"></span><time></time></a>' : ''}<div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
 mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode => {
   const link = `<a class="mode-button" href="${mode.href}" data-page="${mode.key}">${mode.key === 'home' ? '<span class="live-dot" aria-hidden="true"></span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${mode.icon}</svg>`}<span>${mode.label}</span></a>`;
   if (['intelligence','v4-trading'].includes(mode.key)) return `<div class="intelligence-navigation"><button type="button" class="mode-button" data-page="${mode.key}" aria-expanded="false" aria-controls="${mode.key}-shortcuts">${link.slice(link.indexOf('<svg'),link.lastIndexOf('</a>'))} <span aria-hidden="true">▾</span></button><div id="${mode.key}-shortcuts" class="intelligence-shortcuts" hidden>${(mode.key === 'intelligence' ? analysisLinks : assetLinks).map(item => `<a href="https://rrr.trading${item.href}">${item.label}</a>`).join('')}</div></div>`;
@@ -209,7 +209,8 @@ audio.controls = false;
 audio.hidden = true;
 toggle.hidden = false;
 const streamURL = audio.src;
-let freshConnection = true;
+let freshConnection = false;
+let retryStartup = false;
 let connectionTimer;
 let playAttempt = 0;
 function clearConnectionTimer() {
@@ -218,13 +219,7 @@ function clearConnectionTimer() {
 }
 function waitForStream() {
   if (connectionTimer) return;
-  connectionTimer = setTimeout(() => {
-    connectionTimer = undefined;
-    ++playAttempt;
-    freshConnection = true;
-    audio.pause();
-    radioState(false, 'Stream connection timed out. Press play to reconnect.');
-  }, 15000);
+  connectionTimer = setTimeout(() => streamFailed('Stream timed out · Retry'), 15000);
 }
 function radioState(playing, message) {
   equalizer.hidden = !playing;
@@ -233,12 +228,24 @@ function radioState(playing, message) {
   toggle.setAttribute('aria-pressed', String(playing));
   status.textContent = message;
 }
-toggle.addEventListener('click', async () => {
-  if (!audio.paused && !audio.error && !audio.ended && !freshConnection) { ++playAttempt; audio.pause(); return; }
+function streamFailed(message, retry = true) {
+  clearConnectionTimer();
+  freshConnection = true;
+  if (retry && retryStartup) {
+    retryStartup = false;
+    void startPlayback('Reconnecting…');
+    return;
+  }
+  retryStartup = false;
+  ++playAttempt;
+  audio.pause();
+  radioState(false, message);
+}
+async function startPlayback(message) {
   const attempt = ++playAttempt;
   if (freshConnection || audio.error || audio.ended) {
-    // A unique URL avoids reusing a stalled live-stream response. Ordinary
-    // pause/resume and page navigation retain the existing connection.
+    // Force a new connection only after an interruption. First play
+    // uses the direct station URL already set on the audio element.
     const url = new URL(streamURL);
     url.searchParams.set('reconnect', String(Date.now()) + '-' + attempt);
     audio.src = url.href;
@@ -247,26 +254,44 @@ toggle.addEventListener('click', async () => {
   }
   toggle.textContent = 'Ⅱ';
   toggle.setAttribute('aria-label', 'Cancel Radio RRR connection');
-  status.textContent = 'Connecting to Radio RRR…';
+  status.textContent = message;
   waitForStream();
   try { await audio.play(); }
-  catch {
-    if (attempt !== playAttempt) return;
-    clearConnectionTimer();
-    freshConnection = true;
-    audio.pause();
-    radioState(false, 'Stream unavailable. Press play to retry.');
+  catch (error) {
+    if (attempt === playAttempt) streamFailed('Stream unavailable · Retry', error?.name !== 'NotAllowedError');
   }
+}
+toggle.addEventListener('click', () => {
+  if (!audio.paused && !audio.error && !audio.ended && !freshConnection) {
+    retryStartup = false;
+    ++playAttempt;
+    clearConnectionTimer();
+    audio.pause();
+    return;
+  }
+  retryStartup = true;
+  void startPlayback('Connecting…');
 });
-audio.addEventListener('playing', () => { clearConnectionTimer(); radioState(true, 'Playing live · Radio RRR'); });
-audio.addEventListener('pause', () => { clearConnectionTimer(); radioState(false, freshConnection ? 'Stream interrupted. Press play to reconnect.' : 'Paused · Press play to listen.'); });
+audio.addEventListener('playing', () => {
+  retryStartup = false;
+  clearConnectionTimer();
+  radioState(true, 'Live audio playing');
+});
+audio.addEventListener('pause', () => {
+  if (!audio.paused || freshConnection || audio.ended) return;
+  clearConnectionTimer();
+  radioState(false, 'Paused · Press play');
+});
 for (const event of ['waiting', 'stalled']) audio.addEventListener(event, () => {
+  if (audio.paused) return;
   equalizer.hidden = true;
-  status.textContent = 'Buffering live stream…';
-  if (!audio.paused) waitForStream();
+  status.textContent = 'Buffering…';
+  waitForStream();
 });
-audio.addEventListener('ended', () => { clearConnectionTimer(); freshConnection = true; radioState(false, 'Stream ended. Press play to reconnect.'); });
-audio.addEventListener('error', () => { clearConnectionTimer(); freshConnection = true; radioState(false, 'Stream unavailable. Press play to retry.'); });
+audio.addEventListener('ended', () => streamFailed('Stream ended · Retry', false));
+audio.addEventListener('error', () => {
+  if (audio.error) streamFailed('Stream unavailable · Retry');
+});
 
 
 }
