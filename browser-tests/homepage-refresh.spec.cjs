@@ -54,7 +54,7 @@ test('breadth rows distinguish participation, median return and paired momentum'
   [split,[1,1,0,-1],'Recovery attempt','mixed'],
   [down,[-1,1,1,-1],'Decliners lead','negative'],
   [up,[1,-1,-1,1],'Advancers lead','positive'],
-  [split,[-1,1,1,-1],'No clear direction','mixed'],
+  [split,[-1,1,1,-1],"I'M FEELING DIZZY",'mixed'],
  ]){
   await page.evaluate(([d,c])=>window.deliverBreadth(60_000,d,c),[directions,changes]);
   await expect(title).toHaveText(headline);
