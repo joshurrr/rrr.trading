@@ -158,6 +158,19 @@ test('table talk waits for verified current inventory and respects reduced motio
   await expect(aside).toBeHidden();
 });
 
+test('terminal translates Bybit price coverage into a price pulse', async ({ page }) => {
+  const partial = 'Bybit WebSocket supplied fresh prices for 1/3 open positions.';
+  await setup(page, 3, () => activity({ events: [
+    { at: iso(-2000), category: 'MARKET', message: partial },
+    { at: iso(-3000), category: 'STATUS', message: 'Bybit WebSocket supplied fresh quotes for 0/1 open positions.' },
+  ] }));
+  const terminal = page.locator('#home-research-terminal');
+  const pulse = terminal.getByText('Price pulse · Bybit’s live feed had fresh prices for 1 of 3 open positions.');
+  await expect(pulse).toBeVisible();
+  await expect(pulse).toHaveAttribute('title', partial);
+  await expect(terminal.getByText('Price pulse · Bybit’s live feed had fresh prices for 0 of 1 open position.')).toBeVisible();
+});
+
 test('terminal shows observed market context when entry research is empty', async ({ page }) => {
   await setup(page, 1, () => activity(), {overview: {crypto_breadth: {
     source_at: iso(-2000), observed_at: iso(-1000), expires_at: iso(60000), tracked: 20,

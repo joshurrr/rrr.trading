@@ -92,7 +92,15 @@
     const content = document.createElement('span');
     content.className = 'home-terminal-content';
     const message = document.createElement('span');
-    message.textContent = row.message;
+    const pricePulse = row.message.match(/^Bybit WebSocket supplied fresh (?:prices|quotes) for (\d+)\/(\d+) open positions\.$/);
+    if (pricePulse) {
+      const [, fresh, total] = pricePulse;
+      const positions = total === '1' ? 'position' : 'positions';
+      message.textContent = `Price pulse · Bybit’s live feed had fresh prices for ${fresh} of ${total} open ${positions}.`;
+      message.title = row.message;
+    } else {
+      message.textContent = row.message;
+    }
     content.append(message);
     if (row.completed) {
       const check = document.createElement('span');
