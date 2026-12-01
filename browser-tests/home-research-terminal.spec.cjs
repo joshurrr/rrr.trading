@@ -73,7 +73,7 @@ for (const count of [0, 1, 2, 6]) {
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
-    const terminal = grid.getByRole('article', { name: 'LIVE WORKER CONSOLE' });
+    const terminal = grid.getByRole('article', { name: 'AI THOUGHTS' });
     await expect(positions).toHaveCount(count);
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
