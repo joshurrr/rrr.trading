@@ -73,7 +73,7 @@ for (const count of [0, 1, 2, 6]) {
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
-    const terminal = grid.getByRole('article', { name: 'RESEARCHING NEXT TRADE' });
+    const terminal = grid.getByRole('article', { name: 'LIVE WORKER CONSOLE' });
     await expect(positions).toHaveCount(count);
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
@@ -148,7 +148,7 @@ test('terminal types a batch progressively, follows new lines and preserves the 
     window.researchAnimations = 0;
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
-      if (this.parentElement?.classList.contains('home-terminal-content')) window.researchAnimations++;
+      if (this.classList.contains('home-terminal-content')) window.researchAnimations++;
       return animate.apply(this, args);
     };
   });
@@ -156,7 +156,7 @@ test('terminal types a batch progressively, follows new lines and preserves the 
   const event = (index, at) => ({ at, category: 'TECHNICAL', message: `Saved technical evidence for fixture ${index}.` });
   const initial = Array.from({ length: 18 }, (_, index) => event(index, firstAt));
   const html = '<img src=x onerror=alert(1)>';
-  let reply = activity({ events: [...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
+  let reply = activity({ poll_interval_seconds: 5, events: [...initial, initial[0], { at: firstAt, category: 'PRIVATE', message: 'private-reason' },
     { at: firstAt, category: 'REJECTED', message: html }] });
   const { errors } = await setup(page, 1, () => reply);
   const terminal = page.locator('#home-research-terminal');
@@ -182,10 +182,10 @@ test('terminal types a batch progressively, follows new lines and preserves the 
     event(18, iso(-62000)), event(19, iso(-61000))];
   reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress.', next_assessment_at: null,
     events: [...batch, batch[0]] });
-  await page.clock.fastForward(15001);
+  await page.clock.fastForward(5001);
   await expect(terminal.locator('.home-terminal-progress')).toBeVisible();
   expect(await entries.count()).toBeLessThan(22);
-  await page.clock.runFor(1100);
+  await page.clock.runFor(700);
   await expect(entries).toHaveCount(22);
   await expect(entries.nth(0)).toContainText('fixture 20');
   await expect(entries.nth(1)).toContainText('fixture 19');

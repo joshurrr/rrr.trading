@@ -22,7 +22,7 @@
   });
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const maxEvents = 100;
-  const pollInterval = 15000;
+  const defaultPollInterval = 15000;
   const storageKey = 'rrr.home.research-activity.v1';
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   const active = () => !terminal.hidden && !document.hidden;
@@ -34,7 +34,7 @@
   let pending = new Set();
   let telemetry = null;
   let failed = false;
-  let retryDelay = pollInterval;
+  let retryDelay = defaultPollInterval;
   let pollTimer, statusTimer, renderTimer, scrollbarTimer, request;
   let following = true;
 
@@ -134,11 +134,16 @@
       viewport.scrollTop = top + anchor.offsetTop - offset;
     }
     if (animate) {
+      const newest = list.firstElementChild;
+      if (following && created.includes(newest)) {
+        list.animate([{transform: 'translateY(-' + newest.offsetHeight + 'px)'}, {transform: 'none'}],
+          {duration: 220, easing: 'ease-out'});
+      }
       for (const node of created) {
-        node.querySelector('.home-terminal-content > span').animate([
+        node.querySelector('.home-terminal-content').animate([
           {clipPath: 'inset(0 100% 0 0)', opacity: 0.45},
           {clipPath: 'inset(0 0 0 0)', opacity: 1},
-        ], {duration: 350, easing: 'steps(14, end)'});
+        ], {duration: 220, easing: 'steps(12, end)'});
       }
     }
   }
@@ -156,7 +161,7 @@
     renderTimer = setTimeout(() => {
       renderTimer = null;
       drain();
-    }, 480);
+    }, 280);
   }
 
   function recordEvents(rows, servedAt, animate, persist = true) {
@@ -233,7 +238,9 @@
         nextAssessmentAt: timestamp(data.next_assessment_at),
         note: typeof data.note === 'string' ? data.note.slice(0, 220) : 'Waiting for new worker activity.'};
       failed = false;
-      retryDelay = pollInterval;
+      const interval = data.poll_interval_seconds;
+      retryDelay = Number.isInteger(interval) && interval >= 5 && interval <= 15
+        ? interval * 1000 : defaultPollInterval;
       recordEvents(data.events, servedAt, animate);
     } catch {
       if (active()) {

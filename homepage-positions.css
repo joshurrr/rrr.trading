@@ -169,9 +169,9 @@
 #home .home-terminal-viewport.is-scrolling, #home .home-terminal-viewport:focus-visible { scrollbar-color:#246576 transparent; }
 #home .home-terminal-viewport:focus-visible { outline:2px solid #80e8ff; outline-offset:-2px; }
 #home .home-terminal-events { list-style:none; margin:0; padding:4px 6px 4px 0; }
-#home .home-terminal-events li { display:grid; grid-template-columns:8ch 10ch minmax(0,1fr); gap:0 8px; padding:5px 0; border-bottom:1px solid #12314090; overflow-wrap:anywhere; }
+#home .home-terminal-events li { display:grid; grid-template-columns:8ch 10ch minmax(0,1fr); gap:0 8px; padding:3px 0; line-height:1.35; border-bottom:1px solid #12314090; overflow-wrap:anywhere; }
 #home .home-terminal-events time { color:#66ddf3; font-variant-numeric:tabular-nums; }
-#home .home-terminal-category { color:#78deee; font-size:10px; font-weight:700; padding-top:2px; }
+#home .home-terminal-category { color:#78deee; font-size:10px; font-weight:700; padding-top:1px; }
 #home .home-terminal-events [data-category="MARKET"] .home-terminal-category { color:#66ddf3; }
 #home .home-terminal-events [data-category="POSITION"] .home-terminal-category { color:#96baff; }
 #home .home-terminal-events [data-category="RISK"] .home-terminal-category { color:#73e3b9; }
@@ -183,7 +183,6 @@
 #home .home-terminal-events [data-category="REJECTED"] .home-terminal-category { color:#f0c778; }
 #home .home-terminal-events [data-category="APPROVED"] .home-terminal-category { color:#73e3b9; }
 #home .home-terminal-events [data-category="TRADE"] .home-terminal-category { color:#46ffaa; }
-#home .home-terminal-content > :first-child { display:inline-block; }
 #home .home-terminal-check { display:inline-block; margin-inline-start:.5em; color:#54f0b7; }
 #home .home-terminal-check::before { content:"✓"; }
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
