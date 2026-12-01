@@ -157,7 +157,7 @@
     if(all(directions,'positive')){
       return ['positive','Advancers lead','Gains lead across the tracked windows, while momentum varies by timeframe.'];
     }
-    return ['mixed',"I'M FEELING DIZZY",'Participation and momentum give no consistent directional signal.'];
+    return ['mixed','NO CLEAR DIRECTION - IM FEELING DIZZY','Participation and momentum give no consistent directional signal.'];
   }
   function renderTimeframe(frame){
     const {label,up,down,neutral,missing,covered,tracked,tone,source,state,median,paired,delta}=frame;
