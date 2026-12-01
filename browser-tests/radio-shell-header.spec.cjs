@@ -105,6 +105,58 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
   expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
 });
 
+for (const width of [320, 1440]) {
+  test(`banner shows the next verified major release on its third line at ${width}px`, async ({ page }) => {
+    const now = '2026-12-02T10:29:00+10:00';
+    await page.clock.install({ time: new Date('2026-12-02T10:28:00+10:00') });
+    await page.clock.pauseAt(new Date(now));
+    await page.setViewportSize({ width, height: 900 });
+    const release = {
+      country: 'AU', title: 'Australian National Accounts: National Income, Expenditure and Product',
+      scheduled_at: '2026-12-02T10:30:00+10:00', impact: 'HIGH', impact_verified: true, time_status: 'VERIFIED',
+    };
+    let reads = 0;
+    await page.route('https://api.rrr.trading/api/schedule/economic', route => {
+      reads++;
+      return route.fulfill({ json: {
+        schema_version: 1, status: 'partial', generated_at: now, expires_at: '2026-12-02T10:32:00+10:00',
+        events: [
+          { ...release, title: 'Outside the banner window', scheduled_at: '2026-12-04T12:00:00+10:00' },
+          { ...release, title: 'Next day release', scheduled_at: '2026-12-03T18:30:00+10:00' },
+          { ...release, title: 'Unverified release', scheduled_at: '2026-12-02T10:29:20+10:00', time_status: 'UNVERIFIED' },
+          { ...release, title: 'Cancelled release', scheduled_at: '2026-12-02T10:29:30+10:00', event_status: 'CANCELLED' },
+          { ...release, title: 'Medium impact release', scheduled_at: '2026-12-02T10:29:40+10:00', impact: 'MEDIUM' },
+          release, { ...release },
+        ],
+      } });
+    });
+    await page.goto(width > 700 ? 'https://rrr.trading/radio-shell.html?route=/' : 'https://rrr.trading/');
+    const market = page.locator('#header-market-status');
+    const announcement = page.locator('#header-announcement');
+    await expect(market).toHaveCSS('font-size', '15px');
+    await expect(announcement).toContainText(release.title);
+    await expect(announcement).toHaveAttribute('href', '/schedule/');
+    await expect(announcement.locator('time')).toHaveText('10:30am AEST · +1 more');
+    const marketBox = await market.boundingBox();
+    const bannerBox = await announcement.boundingBox();
+    expect(bannerBox.y).toBeGreaterThanOrEqual(marketBox.y + marketBox.height);
+    expect(bannerBox.x + bannerBox.width).toBeLessThanOrEqual(width);
+    const [titleBox, timeBox] = await Promise.all([
+      announcement.locator('.header-announcement-title').boundingBox(), announcement.locator('time').boundingBox(),
+    ]);
+    expect(Math.abs(titleBox.y - timeBox.y)).toBeLessThan(2);
+    expect(reads).toBe(1);
+    if (width > 700) await expect(page.frameLocator('#page-content').locator('#header-announcement')).toHaveCount(0);
+
+    await page.clock.runFor(60_000);
+    await expect(announcement).toContainText('Next day release');
+    await expect(announcement.locator('time')).toHaveText('3 Dec 6:30pm AEST');
+    await page.clock.runFor(120_000);
+    await expect(announcement).toBeHidden();
+    expect(reads).toBe(1);
+  });
+}
+
 test.describe('mobile pages', () => {
   test.use({ isMobile: true, hasTouch: true });
 
