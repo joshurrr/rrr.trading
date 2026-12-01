@@ -206,10 +206,7 @@
     const animate=terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
     const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
-    const positionLimit=data?.position_limit;
-    const hasCapacity=Object.hasOwn(data??{},'entry_capacity_available') ? data.entry_capacity_available===true :
-      Number.isInteger(positionLimit)&&items.length<positionLimit;
-    const showTerminal=!loading&&live&&state!=='UNAVAILABLE'&&hasCapacity;
+    const showTerminal=!loading&&live&&state!=='UNAVAILABLE';
     list.dataset.layout=showTerminal&&items.length?'with-research':'positions';
     if(terminal) {
       if(terminal.hidden===showTerminal)terminal.hidden=!showTerminal;
