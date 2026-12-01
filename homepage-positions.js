@@ -200,6 +200,18 @@
         }
       }
     }
+    const aside=$('home-terminal-aside');
+    if(aside){
+      const current=observed!==null&&observed<=sourceNow()&&stamp(source.expires_at)!==null;
+      aside.hidden=!current;
+      if(current){
+        const flat=items.length===0;
+        aside.dataset.mood=flat?'restless':'steady';
+        $('home-terminal-aside-text').textContent=flat?
+          "No chips on the table. I'm getting antsy. I wanna gamble, but I hate a bad bet.":
+          "I've got chips on the table. Now for the hard part: sitting on my hands.";
+      }
+    }
     signature=key;
     stateNode.textContent=loading?'LOADING':badgeState;
     stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;

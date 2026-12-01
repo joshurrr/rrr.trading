@@ -78,6 +78,9 @@ for (const count of [0, 1, 2, 6]) {
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
+    const aside = terminal.locator('.home-terminal-aside');
+    await expect(aside).toHaveAttribute('data-mood', count === 0 ? 'restless' : 'steady');
+    await expect(aside).toContainText(count === 0 ? 'I wanna gamble' : 'sitting on my hands');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-check')).toBeVisible();
@@ -122,6 +125,7 @@ for (const count of [0, 1, 2, 6]) {
       expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
     }
     expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+    await expect(aside).toBeVisible();
     await expect.poll(() => terminal.getByRole('region').evaluate(node => node.scrollTop)).toBe(0);
     if (count === 1) {
       near(cards[0].height, cards[1].height);
@@ -130,6 +134,29 @@ for (const count of [0, 1, 2, 6]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('table talk waits for verified current inventory and respects reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page, 0, () => activity(), {inventory: () => ({verified_inventory: false})});
+  const aside = page.locator('.home-terminal-aside');
+  await expect(page.locator('#home-research-terminal').getByRole('status')).toHaveText('LIVE');
+  await expect(aside).toBeHidden();
+
+  const renderInventory = expires => page.evaluate(expires => {
+    const now = Date.now();
+    window.HomeDemoPositions.render({
+      version: 'live-read-api-v1', mode: 'bybit_live',
+      open_positions: { availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', items: [],
+        verified_inventory: true, as_of: new Date(now - 1000).toISOString(),
+        expires_at: new Date(now + expires).toISOString() },
+    });
+  }, expires);
+  await renderInventory(60000);
+  await expect(aside).toBeVisible();
+  await expect(aside).toHaveCSS('animation-name', 'none');
+  await renderInventory(-500);
+  await expect(aside).toBeHidden();
+});
 
 test('terminal shows observed market context when entry research is empty', async ({ page }) => {
   await setup(page, 1, () => activity(), {overview: {crypto_breadth: {
