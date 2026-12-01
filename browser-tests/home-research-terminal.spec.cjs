@@ -169,35 +169,47 @@ test('terminal deduplicates, follows new activity, respects reading position and
     };
   });
 
-  reply = activity({ events: Array.from({ length: 15 }, (_, index) => event(index + 18, iso(-60000))) });
-  await page.clock.fastForward(30001);
+  reply = activity({ events: [
+    ...Array.from({ length: 14 }, (_, index) => event(index + 18, iso(-60000))),
+    { at: iso(-59000), category: 'WORKER', message: 'Position protection pass checked 2 open positions.' },
+  ] });
+  await page.clock.fastForward(15001);
   await expect(entries).toHaveCount(32);
+  await expect(entries.last()).toContainText('Position protection pass checked 2 open positions.');
+  await expect(entries.last()).toHaveAttribute('data-category', 'WORKER');
   await expect(viewport).toHaveAttribute('data-last-scroll-behavior', 'smooth');
   await expect.poll(bottom).toBeLessThan(2);
   await viewport.evaluate(node => { node.scrollTop = 100; });
   reply = activity({ events: [...reply.events, event(33, iso(-30000))] });
-  await page.clock.fastForward(30001);
+  await page.clock.fastForward(15001);
   await expect(entries.last()).toContainText('fixture 33');
   await expect.poll(bottom).toBeGreaterThan(24);
 
   reply = activity({ expires_at: iso(1000), events: reply.events });
-  await page.clock.fastForward(30001);
+  await page.clock.fastForward(15001);
   await expect(status).toHaveText('LIVE');
   await page.clock.fastForward(1200);
   await expect(status).toHaveText('STALE');
   await expect(entries).toHaveCount(32);
 
   reply = 503;
-  await page.clock.fastForward(30000);
+  await page.clock.fastForward(15000);
   await expect(status).toHaveText('UNAVAILABLE');
   await expect(terminal).toContainText('Showing last recorded events');
   await expect(entries).toHaveCount(32);
   await expect(page.locator('#home-position-list .home-position')).toHaveCount(1);
 
-  reply = activity({ events: [event(34, iso(-20000))] });
-  await page.clock.fastForward(60001);
+  reply = activity({ events: [
+    ...Array.from({ length: 10 }, (_, index) => ({
+      at: iso(-28000 + index * 100), category: 'WORKER', message: 'Bybit refreshed open-position and stop observations.',
+    })),
+    event(34, iso(-20000)),
+  ] });
+  await page.clock.fastForward(30001);
   await expect(status).toHaveText('LIVE');
   await expect(entries.last()).toContainText('fixture 34');
+  await expect(terminal.locator('[data-category="WORKER"]')).toHaveCount(8);
+  await expect(terminal).toContainText('fixture 33');
   expect(terminalRequests).toEqual(Array(6).fill('GET'));
   expect(errors).toEqual([]);
 });

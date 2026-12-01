@@ -176,6 +176,7 @@
 #home .home-terminal-events [data-category="REJECTED"] .home-terminal-category { color:#f0c778; }
 #home .home-terminal-events [data-category="APPROVED"] .home-terminal-category { color:#73e3b9; }
 #home .home-terminal-events [data-category="TRADE"] .home-terminal-category { color:#46ffaa; }
+#home .home-terminal-events [data-category="WORKER"] .home-terminal-category { color:#69d7b7; }
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
 #home .home-terminal-footer { display:flex; align-items:baseline; gap:8px; min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
 #home .home-terminal-cursor { flex:0 0 6px; height:10px; background:#6de5ec; opacity:.55; }

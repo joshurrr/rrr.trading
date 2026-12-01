@@ -9,7 +9,7 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
-  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE']);
+  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE', 'WORKER']);
   const legacyCategories = new Map([
     ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
     ['MOMENTUM', 'ANALYSIS'], ['BREAKOUT', 'ANALYSIS'], ['RANKING', 'RANK'], ['SOL', 'AI'],
@@ -20,7 +20,8 @@
   });
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const maxEvents = 32;
-  const pollInterval = 30000;
+  const maxWorkerEvents = 8;
+  const pollInterval = 15000;
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   let events = new Map();
   let telemetry = null;
@@ -84,7 +85,13 @@
       changed = true;
     }
     if (!changed) return;
-    events = new Map([...events].sort((a, b) => a[1].at - b[1].at).slice(-maxEvents));
+    const ordered = [...events].sort((a, b) => a[1].at - b[1].at);
+    let workersToDrop = ordered.filter(([, row]) => row.element.dataset.category === 'WORKER').length - maxWorkerEvents;
+    events = new Map(ordered.filter(([, row]) => {
+      if (row.element.dataset.category !== 'WORKER' || workersToDrop <= 0) return true;
+      workersToDrop -= 1;
+      return false;
+    }).slice(-maxEvents));
     if (previousKeys.length === events.size && previousKeys.every(key => events.has(key))) return;
     const anchor = [...events.values()].find(row => row.element.parentNode === list)?.element;
     const previousOffset = anchor?.offsetTop ?? 0;
