@@ -86,7 +86,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
   for (const [time, clock, markets] of cases) {
     await page.clock.setSystemTime(new Date(time));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(heading, time).toHaveText(`ITS ${clock} AEST`);
+    await expect(heading, time).toHaveText(`ITS ${clock}`);
     await expect(marketStatus, time).toHaveText(markets);
   }
 
@@ -94,12 +94,12 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(marketStatus).toHaveText('US markets open');
   await page.clock.runFor(60_000);
-  await expect(heading).toHaveText('ITS SATURDAY - 14 NOV 07:00am AEST');
+  await expect(heading).toHaveText('ITS SATURDAY - 14 NOV 07:00am');
   await expect(marketStatus).toHaveText(closed);
 
   await page.clock.setSystemTime(new Date('2026-11-30T23:59:00+10:00'));
   await page.clock.runFor(60_000);
-  await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 12:00am AEST');
+  await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 12:00am');
   await expect(marketStatus).toHaveText('European markets open');
   const headingBox = await heading.boundingBox();
   expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
@@ -120,7 +120,7 @@ test.describe('mobile pages', () => {
       await expect(page.locator('.header-tools')).toBeHidden();
       const heading = page.locator('.header-session-title');
       const marketStatus = page.locator('#header-market-status');
-      await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 01:08pm AEST');
+      await expect(heading).toHaveText('ITS TUESDAY - 01 DEC 01:08pm');
       await expect(marketStatus).toHaveText('Australian and Asian markets open');
       const headingBox = await heading.boundingBox();
       expect((await marketStatus.boundingBox()).y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
