@@ -29,7 +29,7 @@
   let retryDelay = pollInterval;
   let timer, statusTimer, request;
   const active = () => !terminal.hidden && !document.hidden;
-  const atBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
+  const atTop = () => viewport.scrollTop < 24;
   let following = true;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 
@@ -73,7 +73,7 @@
     const additions = [];
     const previous = events;
     events = new Map(previous);
-    const follow = atBottom();
+    const follow = atTop();
     for (const row of rows) {
       const at = timestamp(row?.at);
       const label = legacyCategories.get(row?.category) ?? row?.category;
@@ -107,7 +107,7 @@
       additions.push({key, content});
     }
     if (!additions.length) return;
-    events = new Map([...events].sort((a, b) => a[1].at - b[1].at).slice(-maxEvents));
+    events = new Map([...events].sort((a, b) => b[1].at - a[1].at).slice(0, maxEvents));
     if (previous.size === events.size && [...previous.keys()].every(key => events.has(key))) return;
     const anchor = [...events.values()].find(row => row.element.parentNode === list)?.element;
     const previousOffset = anchor?.offsetTop ?? 0;
@@ -115,10 +115,10 @@
     for (const [key, row] of previous) {
       if (!events.has(key)) row.element.remove();
     }
-    let next = null;
-    for (const {element} of [...events.values()].reverse()) {
+    let next = list.firstElementChild;
+    for (const {element} of events.values()) {
       if (element.parentNode !== list) list.insertBefore(element, next);
-      next = element;
+      next = element.nextElementSibling;
     }
     empty.hidden = true;
     if (animate && !reducedMotion.matches) {
@@ -134,7 +134,7 @@
       });
     }
     if (follow) {
-      viewport.scrollTo({top: viewport.scrollHeight, behavior: previous.size && !reducedMotion.matches ? 'smooth' : 'instant'});
+      viewport.scrollTo({top: 0, behavior: previous.size && !reducedMotion.matches ? 'smooth' : 'instant'});
     } else if (anchor) {
       viewport.scrollTop = previousScroll + anchor.offsetTop - previousOffset;
     }
@@ -201,9 +201,9 @@
   });
 
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
-  viewport.addEventListener('scroll', () => { following = atBottom(); }, {passive: true});
+  viewport.addEventListener('scroll', () => { following = atTop(); }, {passive: true});
   new ResizeObserver(() => {
-    if (following && active()) viewport.scrollTop = viewport.scrollHeight;
+    if (following && active()) viewport.scrollTop = 0;
   }).observe(viewport);
   document.addEventListener('visibilitychange', sync);
   sync();
