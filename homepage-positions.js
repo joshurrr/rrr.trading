@@ -164,7 +164,7 @@
       items?.some(p=>!p || typeof p!=='object' || Array.isArray(p) || (p.mode && p.mode!==data.mode));
     const valuations=invalid?[]:items?.map(financial)||[];
     if(!invalid && items?.length && !latestRetainedPositions)requestCharts(items);
-    const key=JSON.stringify([data?.version,data?.mode,data?.position_limit,source,wallet?.as_of,wallet?.availability,
+    const key=JSON.stringify([data?.version,data?.mode,data?.entry_capacity_available,data?.position_limit,source,wallet?.as_of,wallet?.availability,
       loading,diagnostics.display,diagnostics.state,valuations.map(f=>f.fresh),expired(wallet?.valuation_expires_at),expired(source?.expires_at),
       [...chartRows.values()].map(row=>expired(row.expires_at)),Math.floor(sourceNow()/60000)]);
     if(signature===key||entryNoticeTimer!==null)return;
@@ -207,7 +207,9 @@
     const previousSlot=animate?terminal.getBoundingClientRect():null;
     const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
     const positionLimit=data?.position_limit;
-    const showTerminal=!loading&&live&&state!=='UNAVAILABLE'&&Number.isInteger(positionLimit)&&items.length<positionLimit;
+    const hasCapacity=Object.hasOwn(data??{},'entry_capacity_available') ? data.entry_capacity_available===true :
+      Number.isInteger(positionLimit)&&items.length<positionLimit;
+    const showTerminal=!loading&&live&&state!=='UNAVAILABLE'&&hasCapacity;
     list.dataset.layout=showTerminal&&items.length?'with-research':'positions';
     if(terminal) {
       if(terminal.hidden===showTerminal)terminal.hidden=!showTerminal;
