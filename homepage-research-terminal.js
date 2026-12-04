@@ -5,6 +5,7 @@
   if (!terminal) return;
 
   const status = terminal.querySelector('.home-terminal-status');
+  const creditBanner = terminal.querySelector('.home-terminal-credit-banner');
   const viewport = terminal.querySelector('.home-terminal-viewport');
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
@@ -40,6 +41,8 @@
 
   function renderStatus() {
     clearTimeout(statusTimer);
+    const exhausted = !failed && telemetry?.creditBalanceExhausted === true;
+    creditBanner.hidden = !exhausted;
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
     const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
     let label = 'CONNECTING';
@@ -54,7 +57,7 @@
       let delay = Math.min(telemetry.expiresAt - now,
         ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
       if (current) {
-        phase = issues.length ? 'DEGRADED' : telemetry.phase;
+        phase = exhausted || issues.length ? 'DEGRADED' : telemetry.phase;
         label = ['DEGRADED', 'DISABLED'].includes(phase) ? phase : 'LIVE';
         message = issues.length ? issues.map(row => now >= row.expiresAt ?
           row.label + ' stale.' : row.note || row.label + ' degraded.').join(' · ') : telemetry.note;
@@ -243,6 +246,7 @@
       const animate = telemetry !== null && !reducedMotion.matches;
       telemetry = {availability: data.availability, servedAt, expiresAt, receivedAt: performance.now(), components,
         phase: phases.has(data.phase) ? data.phase : '',
+        creditBalanceExhausted: data.sol_credit_balance_exhausted === true,
         nextAssessmentAt: timestamp(data.next_assessment_at),
         note: typeof data.note === 'string' ? data.note.slice(0, 220) : 'Waiting for new worker activity.'};
       failed = false;

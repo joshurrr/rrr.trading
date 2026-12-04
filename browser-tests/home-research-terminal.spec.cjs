@@ -135,6 +135,34 @@ for (const count of [0, 1, 2, 6]) {
   });
 }
 
+test('terminal shows a full-width red banner for confirmed SOL credit exhaustion', async ({ page }) => {
+  await page.clock.install();
+  let exhausted = true;
+  const { errors } = await setup(page, 0, () => activity({poll_interval_seconds: 5,
+    sol_credit_balance_exhausted: exhausted}));
+  const terminal = page.locator('#home-research-terminal');
+  const banner = terminal.getByRole('alert');
+  const header = terminal.locator('.home-terminal-header');
+  await expect(banner).toHaveText('Credit Balance Exhausted');
+  await expect(terminal.getByRole('status')).toHaveText('DEGRADED');
+  await expect(banner).toHaveCSS('color', 'rgb(255, 102, 118)');
+  for (const [width, suffix] of [[1440, 'desktop'], [390, 'mobile']]) {
+    await page.setViewportSize({width, height: 1000});
+    const bannerBox = await bounds(banner);
+    const headerBox = await bounds(header);
+    expect(bannerBox.y + bannerBox.height).toBeLessThan(headerBox.y);
+    near(bannerBox.x, headerBox.x);
+    near(bannerBox.width, headerBox.width);
+    await terminal.screenshot({path: `.runtime/home-credit-banner-${suffix}.png`});
+  }
+
+  exhausted = false;
+  await page.clock.fastForward(5100);
+  await expect(banner).toBeHidden();
+  await expect(terminal.getByRole('status')).toHaveText('LIVE');
+  expect(errors).toEqual([]);
+});
+
 test('table talk waits for verified current inventory and respects reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setup(page, 0, () => activity(), {inventory: () => ({verified_inventory: false})});
