@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {Cache,MAX_AGE_MS,validate}=require('./public-financial-snapshot.js');
+const {Cache,MAX_AGE_MS,MAX_RETENTION_MS,validate}=require('./public-financial-snapshot.js');
 let now=Date.parse('2026-10-25T12:00:00Z');
 const iso=n=>new Date(n).toISOString();
 function fixture(revision=1){const at=iso(now-1000);return {version:'paper-read-api-v1',mode:'paper',served_at:iso(now),
@@ -43,7 +43,7 @@ const invalidEquity=advance(fixture());invalidEquity.wallet.equity='not-a-number
 const invalidPosition=advance(fixture());invalidPosition.open_positions.items=[{symbol:'BTCUSDT',side:'LONG',availability:'AVAILABLE',quantity:'NaN',entry_price:'100',current_mark:'101',unrealized_pnl:'1',entered_at:iso(now-60000),mark_observed_at:iso(now-1000),mark_expires_at:iso(now+60000)}];assert(cache.accept(invalidPosition));assert.equal(cache.display().data.open_positions.items.length,0);assert.equal(cache.display().data.wallet.wallet_balance,'10000');assert.equal(cache.display().diagnostics.sections.open_positions.reason,'invalid_position_rows_omitted');
 const invalidContract=fixture();invalidContract.mode='live';assert.equal(cache.accept(invalidContract),false);assert.equal(cache.display().diagnostics.state,'VALIDATION_FAILED');
 now+=1000;const newer=fixture(2);assert(cache.accept(newer));assert.equal(cache.accept(good),false);assert.equal(cache.display().data.wallet.revision,2);
-now+=MAX_AGE_MS;assert.equal(cache.display().data,null,'cache expires without another request');
+now+=MAX_AGE_MS;assert.equal(cache.display().data,null,'paper cache retains its existing two-minute expiry');
 const old=structuredClone(newer);assert.equal(cache.accept(old),false,'a cached HTTP response cannot renew retention');
 assert(cache.accept(fixture(3)));assert.equal(cache.display().diagnostics.display,'CURRENT');
 assert.equal(cache.accept({...fixture(4),served_at:iso(now+10*60_000)}),true,'API timestamp is authoritative when browser clock differs');
@@ -66,7 +66,22 @@ const missingInventory=fixture();delete missingInventory.open_positions;
 assert(inventoryCache.accept(missingInventory));
 assert.equal(inventoryCache.display().retainedPositions.items[0].id,position.id);
 now+=MAX_AGE_MS-1000;
-assert.equal(inventoryCache.display().retainedPositions,null,'unavailable inventory cannot extend retention');
+assert.equal(inventoryCache.display().retainedPositions,null,'unavailable inventory cannot extend its bounded retention');
 assert(inventoryCache.accept(fixture()));
 assert.equal(inventoryCache.display().data.open_positions.items.length,0,'confirmed closure replaces retained inventory');
+const liveCache=new Cache(()=>now),liveFixture={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now),
+  wallet:{availability:'UNAVAILABLE'},completed_trades:{availability:'UNAVAILABLE',items:[]},
+  open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,
+    as_of:iso(now),expires_at:iso(now+30000),items:[{id:'bybit-1',position_type:'BYBIT_LIVE',exchange:'bybit',
+      instrument_type:'linear_perpetual',identity:{exchange:'bybit',instrument_id:'BTCUSDT',instrument_type:'linear_perpetual'},
+      symbol:'BTCUSDT',side:'LONG',quantity:'2',entry_price:'100',entered_at:null,availability:'AVAILABLE',
+      current_mark:'101',unrealized_pnl:'2',mark_observed_at:iso(now),mark_expires_at:iso(now+30000),
+      financials:{estimated_net_pnl_usdt:'1.25',estimated_net_pnl_as_of:iso(now)}}]}};
+assert(liveCache.accept(liveFixture));now+=MAX_AGE_MS;
+const staleLive=liveCache.display();assert.equal(staleLive.data.open_positions.availability,'STALE');
+assert.equal(staleLive.data.open_positions.verified_inventory,true,'staleness does not erase exchange verification provenance');
+assert.equal(staleLive.data.open_positions.items[0].financials.estimated_net_pnl_usdt,null);
+assert.equal(staleLive.data.open_positions.items[0].financials.last_known_estimated_net_pnl_usdt,'1.25');
+assert.equal(staleLive.diagnostics.state,'DATA_STALE');
+now+=MAX_RETENTION_MS-MAX_AGE_MS;assert.equal(liveCache.display().data,null,'live snapshot expires after two reconciliation intervals');
 console.log('PASS financial snapshot validation, zero, transient failure, malformed/incomplete evidence, reconciliation, ordering, bounded expiry and recovery');

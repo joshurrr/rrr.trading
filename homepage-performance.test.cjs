@@ -23,6 +23,13 @@ d=fixture();d.completed_trades.items=[{...trade('closed',3600000,5,-2),entered_a
 d.wallet={realized_pnl:'5',entry_fees_paid:'5',exit_fees_paid:'4'};
 d.open_positions={availability:'STALE',inventory_availability:'AVAILABLE',items:[{id:'sol',symbol:'SOLUSDT',side:'SHORT',quantity:'4.7',entry_price:'95.660',entered_at:iso(now-2*3600000),entry_fee:'2',availability:'STALE',current_mark:null,unrealized_pnl:null,mark_observed_at:iso(now-600000),mark_expires_at:iso(now-480000),financials:{position_notional_usdt:null,margin_used_usdt:'449.6020',estimated_net_pnl_usdt:null}}]};
 r=model(d,{},now);assert.equal(r.fees,6);assert.equal(r.open,null);assert.equal(r.positions,1);assert.equal(r.net,-2);
+const staleLive={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now),wallet:{availability:'UNAVAILABLE'},
+  completed_trades:{availability:'UNAVAILABLE',items:[]},open_positions:{availability:'AVAILABLE',inventory_availability:'STALE',
+    verified_inventory:true,expires_at:iso(now-1000),as_of:iso(now-300000),items:[{id:'live-1',position_type:'BYBIT_LIVE',
+      exchange:'bybit',instrument_type:'linear_perpetual',identity:{exchange:'bybit',instrument_id:'SOLUSDT',instrument_type:'linear_perpetual'},
+      symbol:'SOLUSDT',side:'SHORT',quantity:'4.7',entry_price:'95.66',entered_at:null,availability:'STALE',
+      financials:{estimated_net_pnl_usdt:null,last_known_estimated_net_pnl_usdt:'3.25',last_known_estimated_net_pnl_as_of:iso(now-300000)}}]}};
+r=model(staleLive,{},now);assert.equal(r.open,3.25);assert.equal(r.openStale,true);assert.equal(r.positions,1);assert.equal(r.stale,true);
 delete d.open_positions.items[0].entry_fee;assert.equal(model(d,{},now).fees,null,'old API cannot supply complete fee evidence');
 d.open_positions.items[0].entry_fee='2';d.completed_trades.items[0].closed_at=iso(now-86400000);assert.equal(model(d,{},now).fees,2,'exclude exact rolling boundary exit and old entry');
 d.wallet.entry_fees_paid='6';assert.equal(model(d,{},now).fees,null,'fee ledger reconciliation is required');
