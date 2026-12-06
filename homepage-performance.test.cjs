@@ -23,6 +23,26 @@ d=fixture();d.completed_trades.items=[{...trade('closed',3600000,5,-2),entered_a
 d.wallet={realized_pnl:'5',entry_fees_paid:'5',exit_fees_paid:'4'};
 d.open_positions={availability:'STALE',inventory_availability:'AVAILABLE',items:[{id:'sol',symbol:'SOLUSDT',side:'SHORT',quantity:'4.7',entry_price:'95.660',entered_at:iso(now-2*3600000),entry_fee:'2',availability:'STALE',current_mark:null,unrealized_pnl:null,mark_observed_at:iso(now-600000),mark_expires_at:iso(now-480000),financials:{position_notional_usdt:null,margin_used_usdt:'449.6020',estimated_net_pnl_usdt:null}}]};
 r=model(d,{},now);assert.equal(r.fees,6);assert.equal(r.open,null);assert.equal(r.positions,1);assert.equal(r.net,-2);
+const staleLive={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now),wallet:{availability:'UNAVAILABLE'},
+  completed_trades:{availability:'UNAVAILABLE',items:[]},open_positions:{availability:'AVAILABLE',inventory_availability:'STALE',
+    verified_inventory:true,expires_at:iso(now-1000),as_of:iso(now-300000),items:[{id:'live-1',position_type:'BYBIT_LIVE',
+      exchange:'bybit',instrument_type:'linear_perpetual',identity:{exchange:'bybit',instrument_id:'SOLUSDT',instrument_type:'linear_perpetual'},
+      symbol:'SOLUSDT',side:'SHORT',quantity:'4.7',entry_price:'95.66',entered_at:null,availability:'STALE',
+      financials:{estimated_net_pnl_usdt:null,last_known_estimated_net_pnl_usdt:'3.25',last_known_estimated_net_pnl_as_of:iso(now-300000)}}]}};
+r=model(staleLive,{},now);assert.equal(r.open,3.25);assert.equal(r.openStale,true);assert.equal(r.positions,1);assert.equal(r.stale,true);
+const staleHistory={...staleLive,completed_trades:{availability:'STALE',as_of:iso(now-5*60000),count_24h:1,wins_24h:1,
+  net_pnl_24h:'7.5',execution_fees_24h:'0.2',items:[trade('retained-live',6*60000,8,7.5)]},
+  open_positions:{availability:'STALE',inventory_availability:'AVAILABLE',verified_inventory:true,expires_at:iso(now+10000),items:[
+    {...staleLive.open_positions.items[0],availability:'AVAILABLE',financials:{estimated_net_pnl_usdt:'2',estimated_net_pnl_as_of:iso(now-1000)}},
+    {...staleLive.open_positions.items[0],id:'live-2',symbol:'ETHUSDT',availability:'STALE',financials:{estimated_net_pnl_usdt:null,
+      last_known_estimated_net_pnl_usdt:'3',last_known_estimated_net_pnl_as_of:iso(now-2000)}}]}};
+r=model(staleHistory,{},now);assert.equal(r.net,7.5,'verified historical totals remain available during inventory valuation degradation');
+assert.equal(r.availability,'STALE');assert.equal(r.open,5);assert.equal(r.openStale,true);
+assert.equal(r.asOf,staleHistory.completed_trades.as_of,'history display preserves its independent source timestamp');
+assert.equal(r.openAsOf,now-2000,'partial position totals use the oldest contributing valuation timestamp');
+const retainedHistory=structuredClone(staleHistory);retainedHistory.completed_trades.availability='AVAILABLE';
+r=model(retainedHistory,{display:'RETAINED'},now);assert.equal(r.net,7.5,'a failed refresh retains the last verified history totals');
+assert.equal(r.availability,'STALE','retained history is never presented as current');
 delete d.open_positions.items[0].entry_fee;assert.equal(model(d,{},now).fees,null,'old API cannot supply complete fee evidence');
 d.open_positions.items[0].entry_fee='2';d.completed_trades.items[0].closed_at=iso(now-86400000);assert.equal(model(d,{},now).fees,2,'exclude exact rolling boundary exit and old entry');
 d.wallet.entry_fees_paid='6';assert.equal(model(d,{},now).fees,null,'fee ledger reconciliation is required');
@@ -37,6 +57,9 @@ assert.equal(nodes.get('performance-net').textContent,'+3.00 USDT');assert(nodes
 assert.equal(nodes.get('performance-fees').textContent,'Unavailable');
 assert.equal(nodes.get('performance-win-rate').textContent,'100.0%');
 assert.equal(nodes.get('performance-win-rate-note').textContent,'1 wins / 1 closed trades');
+window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:staleHistory}});
+assert.equal(nodes.get('performance-net').textContent,'+7.50 USDT');
+assert.match(nodes.get('home-closed-trades-state').textContent,/History STALE · Last verified ledger statistics as of/);
 const mixed=fixture();
 mixed.completed_trades.items.push(trade('flat',500,2,0),{...trade('fee-loss',100,1,-1),side:'SHORT'});
 mixed.wallet.realized_pnl=28;
@@ -56,4 +79,6 @@ window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:feeFixtu
 window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:null}});assert.equal(nodes.get('performance-net').textContent,'Unavailable');
 const html=fs.readFileSync('index.html','utf8');const order=['home-market-strip','id="home-trading-performance"','id="home-demo-positions"','id="home-closed-trades"','<footer'];assert(order.every((x,i)=>i===0||html.indexOf(x)>html.indexOf(order[i-1])));
 assert(!/fetch\(|setInterval\(/.test(fs.readFileSync('homepage-performance.js','utf8')));
+assert.match(fs.readFileSync('v4-overview.js','utf8'),/const pollInterval = 15000;/,
+  'homepage API refresh runs inside the 30-second Bybit inventory observation window');
 console.log('PASS: shared net accounting, rolling boundaries, full-history reconciliation, incomplete/stale/duplicate handling, zero states, independent metrics, history/strip DOM agreement and no polling.');

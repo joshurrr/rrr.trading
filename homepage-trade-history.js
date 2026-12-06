@@ -18,9 +18,11 @@
     const summary=document.getElementById('home-closed-summary');
     summary.textContent='Trades Closed: '+(data.count===null?'Unavailable':data.count)+' | Net P/L: '+window.HomePerformance.money(data.net);
     if(!['AVAILABLE','PARTIAL','STALE'].includes(data.availability)||!Array.isArray(data.trades)){unavailable('Closed trade history unavailable · complete, validated V4 ledger evidence is missing.');return;}
-    const status=data.complete?'':'History '+data.availability+' · Totals unavailable; saved validated rows only.';
+    const status=data.availability==='STALE'?
+      'History STALE · Last verified ledger statistics as of '+(stamp(data.asOf)===null?'timestamp unavailable':date(data.asOf)):
+      data.complete?'':'History '+data.availability+' · Totals unavailable; saved validated rows only.';
     state.textContent=status;body.replaceChildren();
-    if(!data.trades.length){unavailable(data.complete?'No trades closed in the last 24 hours.':status);return;}
+    if(!data.trades.length){unavailable(data.complete&&data.availability!=='STALE'?'No trades closed in the last 24 hours.':status);return;}
     for(const trade of data.trades){
       const row=document.createElement('tr'),closed=stamp(trade.closed_at),entered=stamp(trade.entered_at);
       cell(row,trade.symbol).dataset.assetAnalysisSymbol=trade.symbol;cell(row,trade.side);

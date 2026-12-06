@@ -56,7 +56,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
   const cases = [
     ['2026-11-15T07:52:00+10:00', 'SUNDAY - 15 NOV 07:52am', closed],
     ['2026-11-15T10:11:00+10:00', 'SUNDAY - 15 NOV 10:11am', closed],
-    ['2026-11-14T06:59:59+10:00', 'SATURDAY - 14 NOV 06:59am', 'US markets are open and trading'],
+    ['2026-11-14T06:59:59+10:00', 'SATURDAY - 14 NOV 06:59am', 'US markets are open - YAY!'],
     ['2026-11-14T07:00:00+10:00', 'SATURDAY - 14 NOV 07:00am', closed],
     ['2026-11-16T07:00:00+10:00', 'MONDAY - 16 NOV 07:00am', closed],
     ['2026-11-16T09:00:00+10:00', 'MONDAY - 16 NOV 09:00am', 'Australian markets are open and trading'],
@@ -68,7 +68,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
     ['2026-11-17T00:30:00+10:00', 'TUESDAY - 17 NOV 12:30am', 'European and US markets are open and trading'],
     ['2026-08-04T17:30:00+10:00', 'TUESDAY - 04 AUG 05:30pm', 'Asian and European markets are open and trading'],
     // Friday close moves one Brisbane hour when US daylight saving starts.
-    ['2026-03-07T06:30:00+10:00', 'SATURDAY - 07 MAR 06:30am', 'US markets are open and trading'],
+    ['2026-03-07T06:30:00+10:00', 'SATURDAY - 07 MAR 06:30am', 'US markets are open - YAY!'],
     ['2026-03-14T06:30:00+10:00', 'SATURDAY - 14 MAR 06:30am', closed],
     // The Brisbane opening hour also shifts across the November transition.
     ['2026-10-30T23:30:00+10:00', 'FRIDAY - 30 OCT 11:30pm', 'European and US markets are open and trading'],
@@ -93,7 +93,7 @@ test('hero shows the Brisbane clock and regular market sessions on separate line
 
   await page.clock.setSystemTime(new Date('2026-11-14T06:59:00+10:00'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(marketStatus).toHaveText('US markets are open and trading');
+  await expect(marketStatus).toHaveText('US markets are open - YAY!');
   await page.clock.runFor(60_000);
   await expect(heading).toHaveText('ITS SATURDAY - 14 NOV 07:00am');
   await expect(marketStatus).toHaveText(closed);

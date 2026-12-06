@@ -111,10 +111,15 @@ assert.equal(model({...data, open_positions:{availability:'STALE', inventory_ava
       positions.availability = positions.inventory_availability = 'STALE';
       Object.assign(positions.items[0], {availability:'STALE', current_mark:null, last_known_mark:'99',
         protection:{status:'UNVERIFIED', active_stop:null, last_verified_stop:'102'}});
+      Object.assign(positions.items[0].financials,{estimated_net_pnl_usdt:null,
+        last_known_estimated_net_pnl_usdt:'1.25',last_known_estimated_net_pnl_as_of:new Date(Date.now()-60000).toISOString()});
       window.HomeDemoPositions.render(value);
     }, view.data);
     assert.equal(await page.locator('.home-chart-label.stop dt').innerText(), 'Last verified stop');
     assert.equal(await page.locator('.home-protection-status').innerText(), 'STOP UNVERIFIED');
+    assert.match(await page.locator('.home-position-profit').innerText(), /Net Unrealised P\/L \(est\.\)[\s\S]*\+1\.25 USDT/);
+    assert.equal(await page.locator('#performance-open').innerText(), '+1.25 USDT',
+      'position card and Trading Performance use the same last verified net valuation');
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'homepage-analysis-modal.css'),'utf8')});
     const analysisSymbols=['BTC','ETH','XRP','DOGE'],analysisNow=new Date().toISOString();

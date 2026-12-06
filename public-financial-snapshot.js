@@ -2,6 +2,7 @@
 // Presentation-only, page-memory cache. No persistence, trading inputs or retries.
 ((scope) => {
   const MAX_AGE_MS=120000;
+  const MAX_RETENTION_MS=600000; // Two full five-minute live reconciliation windows.
   const stamp=v=>typeof v==='string' && /(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))?Date.parse(v):null;
   const number=v=>(typeof v==='number'||typeof v==='string'&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v))&&Number.isFinite(Number(v))?Number(v):null;
   const fields=['wallet_balance','equity','realized_pnl','unrealized_pnl','entry_fees_paid','exit_fees_paid'];
@@ -128,29 +129,49 @@
         }
       }
       this.saved=structuredClone(result.data);this.sections=result.sections;this.lastSuccess=now;this.lastSuccessWall=new Date().toISOString();this.serverTime=result.served;this.error=null;
-      if(this.saved.open_positions.availability!=='UNAVAILABLE')this.lastInventory={at:now,positions:this.saved.open_positions};
+      if(this.saved.open_positions.availability!=='UNAVAILABLE')this.lastInventory={at:now,mode:this.saved.mode,positions:this.saved.open_positions};
       this.highWater={served:result.served,source:result.source,revision:result.revision};return true;
     }
     fail(error){this.error=error;}
     display() {
       const now=this.clock(),elapsed=this.lastSuccess===null?0:Math.max(0,now-this.lastSuccess),serverNow=this.serverTime===null?null:this.serverTime+elapsed;
-      if(this.saved&&elapsed>=MAX_AGE_MS)this.saved=null;
-      if(this.lastInventory&&now-this.lastInventory.at>=MAX_AGE_MS)this.lastInventory=null;
-      const retainedPositions=this.saved?.open_positions.availability==='UNAVAILABLE'?this.lastInventory?.positions??null:null;
-      const sourceStale=this.saved&&(this.saved.wallet.availability==='STALE'||this.saved.open_positions.availability==='STALE'||
-        this.saved.open_positions.items.some(row=>row.availability!=='AVAILABLE'||serverNow>=stamp(row.mark_expires_at))||
-        stamp(this.saved.wallet.valuation_expires_at)!==null&&serverNow>=stamp(this.saved.wallet.valuation_expires_at));
-      const values=this.sections?Object.values(this.sections).map(v=>v.availability):[],unavailable=!this.saved||values.every(v=>v==='UNAVAILABLE');
-      const partial=this.saved&&!unavailable&&values.some(v=>v==='PARTIAL'||v==='UNAVAILABLE');
+      const retention=this.saved?.mode==='bybit_live'?MAX_RETENTION_MS:MAX_AGE_MS;
+      if(this.saved&&elapsed>=retention)this.saved=null;
+      const inventoryRetention=this.lastInventory?.mode==='bybit_live'?MAX_RETENTION_MS:MAX_AGE_MS;
+      if(this.lastInventory&&now-this.lastInventory.at>=inventoryRetention)this.lastInventory=null;
+      const data=this.saved?structuredClone(this.saved):null;
+      if(data&&elapsed>=MAX_AGE_MS&&data.mode==='bybit_live'){
+        const inventory=data.open_positions;
+        if(inventory?.verified_inventory===true&&inventory.inventory_availability==='AVAILABLE'){
+          inventory.availability='STALE';inventory.inventory_availability='STALE';
+          for(const row of inventory.items||[]){
+            row.availability='STALE';row.current_mark=null;row.unrealized_pnl=null;
+            const f=row.financials||{};
+            if(f.estimated_net_pnl_usdt!==null&&f.estimated_net_pnl_usdt!==undefined){
+              f.last_known_estimated_net_pnl_usdt=f.estimated_net_pnl_usdt;
+              f.last_known_estimated_net_pnl_as_of=f.estimated_net_pnl_as_of||row.mark_observed_at||inventory.as_of;
+              f.estimated_net_pnl_usdt=null;f.estimated_net_pnl_availability='STALE';
+            }
+            row.financials=f;
+          }
+        }
+      }
+      const retainedPositions=data?.open_positions.availability==='UNAVAILABLE'?this.lastInventory?.positions??null:null;
+      const sourceStale=data&&(elapsed>=MAX_AGE_MS||data.wallet.availability==='STALE'||data.open_positions.availability==='STALE'||
+        data.open_positions.items.some(row=>row.availability!=='AVAILABLE'||serverNow>=stamp(row.mark_expires_at))||
+        stamp(data.wallet.valuation_expires_at)!==null&&serverNow>=stamp(data.wallet.valuation_expires_at));
+      const values=this.sections?Object.values(this.sections).map(v=>v.availability):[],unavailable=!data||values.every(v=>v==='UNAVAILABLE');
+      const partial=data&&!unavailable&&values.some(v=>v==='PARTIAL'||v==='UNAVAILABLE');
+      const expiredLive=data?.mode==='bybit_live'&&elapsed>=MAX_AGE_MS;
       const state=this.error?.state||(unavailable?'VALIDATION_FAILED':sourceStale?'DATA_STALE':partial?'PARTIAL':'CURRENT');
-      return {data:this.saved,retainedPositions,diagnostics:{endpoint:'https://v4.rrr.trading/v4/live',maximum_age_ms:MAX_AGE_MS,...this.error,sections:this.sections,
-        state,display:this.saved?(this.error?'RETAINED':unavailable?'UNAVAILABLE':partial?'PARTIAL':'CURRENT'):'UNAVAILABLE',
+      return {data,retainedPositions,diagnostics:{endpoint:'https://v4.rrr.trading/v4/live',maximum_age_ms:MAX_AGE_MS,maximum_retention_ms:MAX_RETENTION_MS,...this.error,sections:this.sections,
+        state,display:data?(this.error?'RETAINED':unavailable?'UNAVAILABLE':partial?'PARTIAL':expiredLive?'STALE':'CURRENT'):'UNAVAILABLE',
         validation_state:unavailable?'VALIDATION_FAILED':partial?'PARTIAL':'VALID',
-        valuation_state:sourceStale?'DATA_STALE':this.saved?'CURRENT':'UNAVAILABLE',writer_lock_present:this.saved?.wallet.writer_lock_present===true,
-        snapshot_timestamp:this.saved?.served_at||this.error?.snapshot_timestamp||null,source_timestamp:this.saved?.wallet.as_of||this.error?.source_timestamp||null,
-        generation:this.saved?.wallet.revision??null,correlation_id:this.saved?.snapshot?.request_id||this.error?.correlation_id||null,
+        valuation_state:sourceStale?'DATA_STALE':data?'CURRENT':'UNAVAILABLE',writer_lock_present:data?.wallet.writer_lock_present===true,
+        snapshot_timestamp:data?.served_at||this.error?.snapshot_timestamp||null,source_timestamp:data?.wallet.as_of||this.error?.source_timestamp||null,
+        generation:data?.wallet.revision??null,correlation_id:data?.snapshot?.request_id||this.error?.correlation_id||null,
         estimated_server_time_ms:serverNow,last_successful_refresh:this.lastSuccessWall}};
     }
-  }  scope.PublicFinancialSnapshot={Cache,validate,MAX_AGE_MS};
+  }  scope.PublicFinancialSnapshot={Cache,validate,MAX_AGE_MS,MAX_RETENTION_MS};
   if(typeof module!=='undefined')module.exports=scope.PublicFinancialSnapshot;
 })(typeof window==='undefined'?globalThis:window);

@@ -84,7 +84,12 @@ const updateSession = () => {
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];
-  const status = openMarkets.length ? `${marketList.format(openMarkets)} markets are open and trading` : 'Regular stock market sessions are closed';
+  let status = 'Regular stock market sessions are closed';
+  if (openMarkets.length === 1 && openMarkets[0] === 'US') {
+    status = 'US markets are open - YAY!';
+  } else if (openMarkets.length) {
+    status = `${marketList.format(openMarkets)} markets are open and trading`;
+  }
   if (marketStatus.textContent !== status) marketStatus.textContent = status;
 };
 function startCalendarBanner() {

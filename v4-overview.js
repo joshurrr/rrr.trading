@@ -11,7 +11,9 @@
       detail:card.querySelector(':scope > p'), time:card.querySelector('small'), list:card.querySelector('.v4-shortlist')}];
   }));
   const endpoint = 'https://v4.rrr.trading/v4/live';
-  const pollInterval = 30000;
+  // Refresh midway through the 30s Bybit observation window so request latency
+  // does not make the homepage miss the entire current inventory interval.
+  const pollInterval = 15000;
   const refreshStats = {poll_interval_ms:pollInterval,last_attempted_refresh:null,actual_interval_ms:null,request_duration_ms:null,consecutive_failures:0};
   let lastAttempt = null;
   const financialCache=window.PublicFinancialSnapshot?new window.PublicFinancialSnapshot.Cache():null;

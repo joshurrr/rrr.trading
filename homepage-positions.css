@@ -155,6 +155,11 @@
   color:#c8deeb; box-shadow:0 0 15px #00c6e51a,inset 0 0 24px #00bdd309;
   font-size:12px; line-height:1.55;
 }
+#home .home-research-terminal:has(.home-terminal-credit-banner:not([hidden])) { min-height:347px; }
+#home #v4-overview .home-terminal-credit-banner {
+  margin:0 0 9px; padding:7px 9px; border:1px solid #bf4654; border-radius:5px;
+  background:#35141c; color:#ff6676; text-align:center; font-size:14px; font-weight:800;
+}
 #home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid #174254; }
 #home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#adecf8; }
 #home #v4-overview .home-terminal-header h3 { flex:1; min-width:0; margin:0; color:var(--text); font-size:clamp(16px,10cqi,22px); line-height:1.2; overflow-wrap:anywhere; }

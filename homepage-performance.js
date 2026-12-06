@@ -11,18 +11,23 @@
       const fresh=served!==null&&served<=now+30000&&now-served<120000&&diagnostics.display!=='RETAINED';
       const items=Array.isArray(source?.items)?source.items:null;
       const available=fresh&&source?.verified_inventory===true&&source?.inventory_availability==='AVAILABLE'&&items!==null&&stamp(source.expires_at)>now;
-      const known=available||source?.verified_inventory===true&&source?.inventory_availability==='STALE'&&items!==null;
+      const known=source?.verified_inventory===true&&['AVAILABLE','STALE'].includes(source?.inventory_availability)&&items!==null;
       const count=history?.count_24h,wins=history?.wins_24h;
-      const complete=fresh&&['AVAILABLE','STALE'].includes(history?.availability)&&Number.isInteger(count)&&count>=0&&
-        Number.isInteger(wins)&&wins>=0&&wins<=count;
+      const complete=['AVAILABLE','STALE'].includes(history?.availability)&&Number.isInteger(count)&&count>=0&&
+        Number.isInteger(wins)&&wins>=0&&wins<=count&&number(history?.net_pnl_24h)!==null;
+      const historyAvailability=diagnostics.display==='RETAINED'||!fresh?'STALE':history?.availability||'UNAVAILABLE';
       const asOf=stamp(history?.as_of)??now;
       const trades=(history?.items||[]).filter(row=>stamp(row.closed_at)>asOf-86400000&&
         stamp(row.closed_at)<=asOf&&stamp(row.entered_at)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0);
-      const open=known&&items.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null)?
-        items.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):null;
-      return {live:true,trades,complete,availability:history?.availability||'UNAVAILABLE',stale:!available,
-        served_at:data.served_at,asOf:history?.as_of,count:complete?count:null,wins:complete?wins:null,
+      const freshNet=available&&items.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null);
+      const staleNet=known&&!freshNet&&items.every(p=>number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt)!==null);
+      const open=freshNet?items.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
+        staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):null;
+      const openAsOf=staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
+      return {live:true,trades,complete,availability:historyAvailability,stale:!available,
+        served_at:data.served_at,asOf:history?.as_of||source?.as_of,count:complete?count:null,wins:complete?wins:null,
         net:complete?number(history.net_pnl_24h):null,open,fees:complete?number(history.execution_fees_24h):null,
+        openStale:staleNet,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
         longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
     }
@@ -74,9 +79,13 @@
     }
     $('performance-positions-note').textContent=result.positions===null?'Inventory unavailable':result.live?'Verified Bybit positions':result.sources===null?'Position source unavailable':
       'Standalone paper '+result.sources.STANDALONE_PAPER+' · Paired paper '+result.sources.PAIRED_PAPER+' · Bybit live mirrors '+result.sources.MANUAL_BYBIT_MIRROR;
-    $('performance-net-note').textContent=result.net===null?result.availability+' · History not complete/current':'Net after recorded fees';
-    $('performance-closed-note').textContent=result.complete?'Completed trades in the last 24h':result.availability+' · History not complete/current';
-    $('performance-open-note').textContent=result.open===null?'Net valuation unavailable':'Estimated net · incl. closing fees';
+    const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
+      result.availability+' · History not complete/current';
+    $('performance-net-note').textContent=result.net===null?historyNote:
+      result.availability==='STALE'?'Last verified net after recorded fees · '+historyNote:'Net after recorded fees';
+    $('performance-closed-note').textContent=result.complete?
+      (result.availability==='STALE'?historyNote:'Completed trades in the last 24h'):historyNote;
+    $('performance-open-note').textContent=result.open===null?'Net valuation unavailable':result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
     $('performance-fees-note').textContent=result.fees===null?'Complete recorded fee evidence unavailable':'Recorded entry / exit execution fees';
     const rate=result.count>0?100*result.wins/result.count:null;
     const winRate=$('performance-win-rate');

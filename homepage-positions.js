@@ -51,12 +51,13 @@
     const retained=validTime&&p.availability==='STALE'&&number(p.last_known_mark)>0&&(live||number(p.last_known_unrealized_pnl)!==null);
     const mark=current?number(p.current_mark):retained?number(p.last_known_mark):null;
     const fresh=current&&!expired(p.mark_expires_at)&&latestDiagnostics.display!=='RETAINED'&&!latestRetainedPositions;
-    const f=p.financials||{}, net=current||retained&&live?number(f.estimated_net_pnl_usdt):null;
+    const f=p.financials||{}, net=current?number(f.estimated_net_pnl_usdt):
+      retained&&live?number(f.last_known_estimated_net_pnl_usdt):null;
     const gross=current?number(p.unrealized_pnl):retained?number(p.last_known_unrealized_pnl):null;
     const margin=number(f.margin_used_usdt), qty=number(p.quantity);
-    return {fresh,mark,qty,pnl:net??gross,isNet:net!==null,margin,
+    return {fresh,mark,qty,pnl:live?net:net??gross,isNet:live?net!==null:net!==null,margin,
       size:mark===null?null:(current?number(f.position_notional_usdt):null)??(qty>0?qty*mark:null),
-      pct:net!==null?number(f.estimated_net_return_pct):margin>0&&gross!==null?gross/margin*100:null};
+      pct:net!==null?number(f.estimated_net_return_pct):!live&&margin>0&&gross!==null?gross/margin*100:null};
   };
   async function requestCharts(items){
     if(document.hidden || chartPending || items.length>6)return;
@@ -268,7 +269,7 @@
       if(f.pnl!==null){const formatted=signedMoney(f.pnl),amount=formatted.replace(/ USDT$/,'');pnl.append(el('span',amount,'home-position-pnl-value'),el('span','USDT','home-position-pnl-currency'));}
       else pnl.textContent='—';
       const stale=f.mark!==null&&!fresh?' · STALE':'';
-      profit.append(el('span',(f.isNet?'Net Unrealised P/L (est.)':'Gross Unrealised P/L')+stale),pnl,el('small',f.pct!==null?percent(f.pct)+(f.isNet?' return (est. net)':' gross return'):'—','home-position-pnl-percent'));tone(profit,f.pnl);
+      profit.append(el('span',(live||f.isNet?'Net Unrealised P/L (est.)':'Gross Unrealised P/L')+stale),pnl,el('small',f.pct!==null?percent(f.pct)+(live||f.isNet?' return (est. net)':' gross return'):'—','home-position-pnl-percent'));tone(profit,f.pnl);
       const fields=el('dl',undefined,'home-position-allocation');
       for(const [label,value] of [['Position Size',money(f.size)+stale],['Quantity',f.qty>0?price(f.qty):'Unavailable'],['Margin Used',money(f.margin)],['Leverage',number(p.leverage)>0?price(p.leverage)+'×':'Unavailable']]){const item=el('div');item.append(el('dt',label),el('dd',value));fields.append(item);}
       details.append(profit,fields);
