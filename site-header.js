@@ -84,7 +84,7 @@ const updateSession = () => {
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];
-  let status = 'Regular stock market sessions are closed';
+let status = 'Regular stock market sessions are closed';
   if (openMarkets.length === 1 && openMarkets[0] === 'US') {
     status = 'US markets are open - YAY!';
   } else if (openMarkets.length) {

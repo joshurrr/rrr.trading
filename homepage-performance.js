@@ -24,7 +24,7 @@
       const open=freshNet?items.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
         staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):null;
       const openAsOf=staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
-      return {live:true,trades,complete,availability:historyAvailability,stale:!available,
+return {live:true,trades,complete,availability:historyAvailability,stale:!available,
         served_at:data.served_at,asOf:history?.as_of||source?.as_of,count:complete?count:null,wins:complete?wins:null,
         net:complete?number(history.net_pnl_24h):null,open,fees:complete?number(history.execution_fees_24h):null,
         openStale:staleNet,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
@@ -79,7 +79,7 @@
     }
     $('performance-positions-note').textContent=result.positions===null?'Inventory unavailable':result.live?'Verified Bybit positions':result.sources===null?'Position source unavailable':
       'Standalone paper '+result.sources.STANDALONE_PAPER+' · Paired paper '+result.sources.PAIRED_PAPER+' · Bybit live mirrors '+result.sources.MANUAL_BYBIT_MIRROR;
-    const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
+const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
     $('performance-net-note').textContent=result.net===null?historyNote:
       result.availability==='STALE'?'Last verified net after recorded fees · '+historyNote:'Net after recorded fees';
