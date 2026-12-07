@@ -29,6 +29,16 @@
   const active = () => !terminal.hidden && !document.hidden;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
   const atTop = () => viewport.scrollTop < 12;
+  const routinePositionEvent = (category, message) =>
+    (category === 'POSITION' && message.startsWith('Bybit position monitoring refreshed marks and stop observations for ')) ||
+    (category === 'RISK' && message.startsWith('Protection worker completed ')) ||
+    (category === 'MARKET' && message.startsWith('Bybit WebSocket supplied fresh prices for ')) ||
+    (category === 'STATUS' && ([
+      'Position monitoring observation expired.',
+      'Position monitoring resumed reporting current observations.',
+      'Bybit WebSocket observation expired.',
+      'Bybit WebSocket resumed reporting current observations.',
+    ].includes(message) || message.startsWith('Bybit WebSocket supplied fresh quotes for ')));
 
   let history = new Map();
   const rendered = new Map();
@@ -95,15 +105,7 @@
     const content = document.createElement('span');
     content.className = 'home-terminal-content';
     const message = document.createElement('span');
-    const pricePulse = row.message.match(/^Bybit WebSocket supplied fresh (?:prices|quotes) for (\d+)\/(\d+) open positions\.$/);
-    if (pricePulse) {
-      const [, fresh, total] = pricePulse;
-      const positions = total === '1' ? 'position' : 'positions';
-      message.textContent = `Price pulse · Bybit’s live feed had fresh prices for ${fresh} of ${total} open ${positions}.`;
-      message.title = row.message;
-    } else {
-      message.textContent = row.message;
-    }
+    message.textContent = row.message;
     content.append(message);
     if (row.completed) {
       const check = document.createElement('span');
@@ -183,7 +185,8 @@
       const at = timestamp(row?.at);
       const category = aliases.get(row?.category) ?? row?.category;
       if (!categories.has(category) || !Number.isFinite(at) || at > servedAt ||
-          typeof row.message !== 'string' || !row.message.trim() || row.message.length > 180) continue;
+          typeof row.message !== 'string' || !row.message.trim() || row.message.length > 180 ||
+          routinePositionEvent(category, row.message)) continue;
       if (row.category === 'SOL' && row.message.startsWith('No SOL entry assessments')) continue;
       const message = present(row.message);
       const key = JSON.stringify([at, category, message]);
