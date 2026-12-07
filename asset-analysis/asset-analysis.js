@@ -9,7 +9,7 @@
   const tabPanelId=idPrefix+'aa-detail-panel';
   const names = ['Overview','Technical Analysis','New Themes','AI Decisions','Trade History'];
   const frames = ['15m','1h','4h'];
-  let data = null, selected = null, origin = null, planContext = null, activeTab = 0, historyCount = 10, overviewVersion = 0, chartFrame = '15';
+  let data = null, selected = null, origin = null, planContext = null, activeTab = 0, historyCount = 10, overviewVersion = 0, chartFrame = '15', positionRefreshTimer, evidenceRefreshTimer;
   let chartObserver;
   const node = (tag, text, cls) => { const el=document.createElement(tag); if(text!==undefined) el.textContent=String(window.AITerminology?.present(text)??text); if(cls) el.className=cls; return el; };
   // CoinGecko artwork matched to the underlying Bybit linear contracts.
@@ -198,19 +198,17 @@
     selected=a;origin=card;activeTab=Number.isInteger(options.tab)&&options.tab>=0&&options.tab<names.length?options.tab:0;planContext=options.plan||null;
     host?.querySelectorAll('.aa-card').forEach(c=>c.setAttribute('aria-expanded',String(c===card)));
     paintBanner(a.identity.instrument_id.replace(/USDT$/,''),a);
-    panel.hidden=false;activeQuote=null;renderTabs();maintainQuote();if(host){$('panel-title').focus({preventScroll:true});panel.scrollIntoView({behavior:'instant',block:'start'});}
+    panel.hidden=false;activeQuote=null;renderTabs();maintainQuote();clearInterval(evidenceRefreshTimer);evidenceRefreshTimer=setInterval(refreshSelectedEvidence,30000);if(host){$('panel-title').focus({preventScroll:true});panel.scrollIntoView({behavior:'instant',block:'start'});}
   }
-  function close() {clearQuoteExpiry();chartObserver?.disconnect();panel.hidden=true;selected=null;host.querySelectorAll('.aa-card').forEach(c=>c.setAttribute('aria-expanded','false'));origin?.focus({preventScroll:true});}
+  function close() {clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();panel.hidden=true;selected=null;host.querySelectorAll('.aa-card').forEach(c=>c.setAttribute('aria-expanded','false'));origin?.focus({preventScroll:true});}
   function renderTabs() {
     tabs.replaceChildren();
     names.forEach((name,i)=>{const b=node('button',name);b.type='button';b.id=idPrefix+'aa-tab-'+i;b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===activeTab));b.setAttribute('aria-controls',tabPanelId);b.tabIndex=i===activeTab?0:-1;b.addEventListener('click',()=>selectTab(i));b.addEventListener('keydown',e=>{let next;if(e.key==='ArrowRight')next=(i+1)%names.length;if(e.key==='ArrowLeft')next=(i+names.length-1)%names.length;if(e.key==='Home')next=0;if(e.key==='End')next=names.length-1;if(next!==undefined){e.preventDefault();selectTab(next);tabs.children[next].focus();}});tabs.append(b);});if(selected)renderDetail();else detail.replaceChildren(node('p','Loading saved asset analysis...','aa-note'));
   }
   function selectTab(i) {activeTab=i;renderTabs();}
-  const marketRoot='https://api.bybit.com/v5/market/';
   const fmtPrice=n=>Number.isFinite(n)?new Intl.NumberFormat('en-US',{maximumSignificantDigits:9}).format(n):'Unavailable';
   const fmtMoney=n=>Number.isFinite(n)?new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' USDT':'Unavailable';
   const fmtPercent=n=>Number.isFinite(n)?n.toFixed(2):'Unavailable';
-  async function marketRead(path,params){const u=new URL(marketRoot+path);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));const r=await fetch(u,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('market');const d=await r.json();if(d.retCode!==0)throw Error('market');return d.result;}
   function drawCandles(chart,candles,position,frame){
     chart.replaceChildren();if(!candles?.length){chart.append(node('p','CANDLE DATA UNAVAILABLE','aa-note'));return;}
     const w=Math.max(260,chart.clientWidth||760),h=chart.clientHeight||290,left=72,right=10,top=10,bottom=41,plotW=w-left-right,plotH=h-top-bottom;
@@ -301,7 +299,7 @@
     if(current){
       const value=node('strong',fmtPrice(price),'aa-quote-price');
       value.append(node('small',' USDT'));
-      summary.append(value);
+      summary.append(node('span','Last traded','aa-quote-label'),value);
     }else summary.append(node('span',state==='REFRESHING'?'Refreshing quote...':state==='RETRIEVAL FAILED'?'Quote refresh failed':'Price unavailable','aa-quote-unavailable'));
     if(current&&Number.isFinite(change))summary.append(node('span',(change>0?'+':'')+fmtPercent(change)+'% / 24h','aa-quote-change '+valueTone(change)));
     banner.insertBefore(summary,banner.lastElementChild);
@@ -323,6 +321,30 @@
       if(!existing)body.prepend(market);
     }
   }
+  function paintMarketFrames(target,a){
+    target.replaceChildren(node('h3','Saved market frames'));
+    const available=[],missing=[];
+    frames.forEach(tf=>{const f=object(a.market_frames?.[tf]);
+      if(!['CURRENT','STALE'].includes(f.state)){missing.push(tf);return;}
+      available.push(pairs([[tf+' state',f.state],['Direction',f.direction],['Momentum',f.momentum],['Return (%)',f.return_pct],['Source',f.source],['Source timestamp',time(f.source_at||f.evaluated_at)],['Observed at',time(f.observed_at)],['Expiry',time(f.expires_at)]]));
+    });
+    if(available.length)target.append(...available);
+    if(missing.length)target.append(node('p',available.length?`No saved market frame for ${missing.join(', ')}.`:'No saved market frames are available for this asset.','aa-note'));
+  }
+  function memoryUnavailableReason(memory){
+    const state=object(memory.diagnostics).status||memory.state;
+    if(state==='TOOL_NOT_REQUESTED')return 'SOL did not request optional asset research; no historical record is inferred.';
+    if(state==='FAILED_WRITE')return 'SOL research ran, but its record could not be saved.';
+    if(state==='EXPIRED_RECORDS'||memory.state==='STALE')return 'Retained SOL research exists, but it has expired.';
+    if(state==='INVALID_RECORDS')return 'The saved SOL research record failed validation.';
+    return 'No valid retained Asset Research Memory record is available.';
+  }
+  function paintResearchMemory(target,memory){
+    const records=array(memory.rows);target.replaceChildren(node('h3','Asset Research Memory'));
+    if(!records.length){target.append(node('p',memoryUnavailableReason(memory),'aa-note'));return;}
+    target.append(pairs([['Saved records',records.length],['Latest record',time(memory.observed_at)],['Source identity',memory.identity?.exchange&&memory.identity?.instrument_id&&memory.identity?.instrument_type?[memory.identity.exchange,memory.identity.instrument_id,memory.identity.instrument_type].join(' · '):'UNAVAILABLE']]));
+    records.forEach(row=>{const details=node('details',undefined,'aa-evidence');details.append(node('summary',`${row.topic||'Research'} · ${row.freshness||'UNAVAILABLE'} · ${time(row.observed_at)}`),pairs([['Topic',row.topic],['Timeframe',row.timeframe],['Source',row.source],['Observed at',time(row.observed_at)],['Expires at',time(row.expires_at)],['Freshness',row.freshness],['Saved facts',row.facts]]));target.append(details);});
+  }
   async function renderOverview(body,a){
     const version=++overviewVersion,symbol=a.identity.instrument_id;
     paintQuoteDetails(body,savedQuote(symbol));
@@ -337,13 +359,10 @@
     chartSection.append(controls,chart);
     const pos=node('div','Loading position data...','aa-note');positionSection.append(pos);layout.append(chartSection,positionSection);
     body.append(positionSummary,layout);
-    const frameSection=section('Saved Bybit market frames');
-    frames.forEach(tf=>{const f=object(a.market_frames?.[tf]);frameSection.append(pairs([[tf+' state',f.state||'UNAVAILABLE'],['Direction',f.direction],['Momentum',f.momentum],['Return (%)',f.return_pct],['Source',f.source||'BYBIT_MARKET_CONTEXT'],['Source timestamp',time(f.evaluated_at)],['Observed at',time(f.observed_at)],['Expiry',time(f.expires_at)]]));});
+    const frameSection=section('Saved market frames');frameSection.id='aa-market-frames';paintMarketFrames(frameSection,a);
     body.append(frameSection);
-    const memory=object(data?.asset_research_memory?.[symbol]), memoryRows=array(memory.rows), memorySection=section('Asset Research Memory');
-    memorySection.append(pairs([['State',memory.state||'UNAVAILABLE'],['Latest record',time(memory.observed_at)],['Saved records',memoryRows.length],['Source identity',memory.identity?.exchange&&memory.identity?.instrument_id&&memory.identity?.instrument_type?[memory.identity.exchange,memory.identity.instrument_id,memory.identity.instrument_type].join(' · '):'UNAVAILABLE']]));
-    if(memoryRows.length)memoryRows.forEach(row=>{const details=node('details',undefined,'aa-evidence');details.append(node('summary',`${row.topic||'Research'} · ${row.freshness||'UNAVAILABLE'} · ${time(row.observed_at)}`),pairs([['Topic',row.topic],['Timeframe',row.timeframe],['Source',row.source],['Observed at',time(row.observed_at)],['Expires at',time(row.expires_at)],['Freshness',row.freshness],['Saved facts',row.facts]]));memorySection.append(details);});
-    else memorySection.append(node('p',memory.state==='STALE'?'STALE · retained research memory is not current.':'UNAVAILABLE · no valid retained Asset Research Memory record is available for this asset.','aa-note'));
+    const memory=object(data?.asset_research_memory?.[symbol]), memorySection=section('Asset Research Memory');memorySection.id='aa-research-memory';
+    paintResearchMemory(memorySection,memory);
     body.append(memorySection);
     const canonical=node('details',undefined,'aa-evidence');canonical.append(node('summary','Canonical backend observations'),node('pre',JSON.stringify(data?.canonical_observations||{status:'UNAVAILABLE'},null,2),'aa-technical-json'));body.append(canonical);
     let p, candleRows=null, candleFrame=null, chartWidth=0, chartHeight=0;
@@ -356,11 +375,13 @@
       if(candleRows&&candleFrame===chartFrame&&(chartWidth!==chart.clientWidth||chartHeight!==chart.clientHeight))paintChart();
     });
     chartObserver.observe(chart);
-    const loadCandles=async()=>{const current=version,frame=chartFrame,label=timeframeLabel(frame);try{const r=await marketRead('kline',{category:'linear',symbol,interval:frame,limit:'80'});if(current!==overviewVersion||selected!==a||frame!==chartFrame)return;const rows=(r.list||[]).slice().reverse().map(x=>({time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));candleRows=rows;candleFrame=frame;paintChart();}catch{if(current===overviewVersion&&selected===a&&frame===chartFrame){candleRows=null;drawCandles(chart,[],p,label);}}};
+    const loadCandles=async()=>{const current=version,frame=chartFrame,label=timeframeLabel(frame);try{const url=API+'asset-candles/'+encodeURIComponent(symbol)+'?interval='+encodeURIComponent(frame),response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('candles');const saved=await response.json();if(saved.version!=='asset-candles-read-v1'||saved.state!=='CURRENT'||saved.identity?.instrument_id!==symbol||saved.timeframe!==label||!Array.isArray(saved.candles))throw Error('candles');if(current!==overviewVersion||selected!==a||frame!==chartFrame)return;candleRows=saved.candles;candleFrame=frame;paintChart();}catch{if(current===overviewVersion&&selected===a&&frame===chartFrame){candleRows=null;drawCandles(chart,[],p,label);}}};
     async function loadPosition(){
     let ledger=null;try{const r=await fetch(API+'live',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const d=await r.json();if(d.version!=='live-read-api-v1'||d.mode!=='bybit_live'||d.open_positions?.availability!=='AVAILABLE'||!Array.isArray(d.open_positions?.items))throw Error();ledger=d.open_positions;}catch{}
     if(version!==overviewVersion||selected!==a)return;
-    const matches=ledger?.items.filter(p=>p.exchange==='bybit'&&(p.symbol===symbol||p.symbol===symbol.replace(/USDT$/,''))&&(!p.instrument_type||p.instrument_type==='linear_perpetual'))||[];
+    const matches=ledger?.items.filter(p=>p.exchange===a.identity.exchange&&p.symbol===symbol
+      &&(!p.identity||['exchange','instrument_id','instrument_type'].every(k=>p.identity[k]===a.identity[k]))
+      &&(!p.instrument_type||p.instrument_type===a.identity.instrument_type))||[];
     p=matches[0];const financials=p?.financials||{},protection=p?.protection||{},activeStop=protection.active_stop??protection.original_stop;
     if(!ledger)pos.textContent='POSITION DATA UNAVAILABLE';
     if(ledger){if(!p)pos.textContent='NO OPEN POSITION';else{const fresh=p.availability==='AVAILABLE'&&(!p.mark_expires_at||Date.now()<Date.parse(p.mark_expires_at)), numeric=(v)=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null,opened=Date.parse(p.entered_at),elapsed=Number.isFinite(opened)?Math.max(0,Date.now()-opened):null,duration=elapsed===null?'Unavailable':`${Math.floor(elapsed/3600000)}h ${Math.floor(elapsed%3600000/60000)}m`,pnl=fresh?(numeric(financials.estimated_net_pnl_usdt)??numeric(p.unrealized_pnl)):null;positionSummary.append(node('strong','Open position'),node('span',p.side,'aa-position-side '+tone(p.side)));
@@ -368,13 +389,28 @@
       if(numeric(p.entry_price)!==null)positionSummary.append(node('span','Entry '+fmtPrice(numeric(p.entry_price))+' USDT'));
       positionSummary.append(node('span',pnl===null?'Unrealised P/L unavailable':'Unrealised P/L '+fmtMoney(pnl),valueTone(pnl)));
       positionSummary.hidden=false;
-      pos.className='aa-position-card';pos.replaceChildren(node('h4',`OPEN ${p.side} · ${numeric(p.leverage)!==null?p.leverage+'×':'Leverage unavailable'}`),pairs([['Size',numeric(financials.position_notional_usdt)===null?'Unavailable':fmtMoney(numeric(financials.position_notional_usdt))],['Entry',numeric(p.entry_price)===null?'Unavailable':fmtPrice(numeric(p.entry_price))+' USDT'],['Current',fresh&&numeric(p.current_mark)!==null?fmtPrice(numeric(p.current_mark))+' USDT':'STALE / unavailable'],['Stop loss',numeric(activeStop)===null?'Unavailable':fmtPrice(numeric(activeStop))+' USDT'],['Take profit',numeric(protection.take_profit??p.take_profit)===null?'Unavailable':fmtPrice(numeric(protection.take_profit??p.take_profit))+' USDT'],['Unrealised P/L',pnl===null?'Unavailable':fmtMoney(pnl)],['ROI',fresh&&numeric(financials.estimated_net_return_pct)!==null?numeric(financials.estimated_net_return_pct).toFixed(2)+'%':fresh&&numeric(financials.margin_used_usdt)>0&&numeric(p.unrealized_pnl)!==null?(numeric(p.unrealized_pnl)/numeric(financials.margin_used_usdt)*100).toFixed(2)+'%':'Unavailable'],['Duration',duration]], 'aa-fields'));}}
+      const dynamicEvidence=p.dynamic_take_profit,targetState=object(p.dynamic_take_profit_state),
+        dynamicTarget=numeric(targetState.target??(dynamicEvidence&&typeof dynamicEvidence==='object'?(dynamicEvidence.target??dynamicEvidence.price):dynamicEvidence));
+      const targetStatus=targetState.state==='EXCHANGE_CONFIRMED_TARGET'&&dynamicTarget!==null?`${fmtPrice(dynamicTarget)} USDT · Bybit confirmed`
+        :targetState.state==='PENDING_EXCHANGE_CONFIRMATION'?'Pending Bybit confirmation'
+        :targetState.state==='DISABLED'?'Dynamic take profit disabled'
+        :targetState.state==='ENABLED_NOT_ARMED'?'Enabled · no exchange target armed'
+        :'Dynamic take-profit state unavailable';
+      pos.className='aa-position-card';pos.replaceChildren(node('h4',`OPEN ${p.side} · ${numeric(p.leverage)!==null?p.leverage+'×':'Leverage unavailable'}`),pairs([['Size',numeric(financials.position_notional_usdt)===null?'Unavailable':fmtMoney(numeric(financials.position_notional_usdt))],['Entry',numeric(p.entry_price)===null?'Unavailable':fmtPrice(numeric(p.entry_price))+' USDT'],['Mark price',fresh&&numeric(p.current_mark)!==null?fmtPrice(numeric(p.current_mark))+' USDT':'STALE / unavailable'],['Mark observed',time(p.mark_observed_at)],['Position origin',p.entry_authority||'UNAVAILABLE'],['Stop loss',numeric(activeStop)===null?'Unavailable':fmtPrice(numeric(activeStop))+' USDT'],['Take profit',targetStatus],['Unrealised P/L',pnl===null?'Unavailable':fmtMoney(pnl)],['ROI',fresh&&numeric(financials.estimated_net_return_pct)!==null?numeric(financials.estimated_net_return_pct).toFixed(2)+'%':fresh&&numeric(financials.margin_used_usdt)>0&&numeric(p.unrealized_pnl)!==null?(numeric(p.unrealized_pnl)/numeric(financials.margin_used_usdt)*100).toFixed(2)+'%':'Unavailable'],['Duration',duration]], 'aa-fields'));}}
     if(candleRows&&candleFrame===chartFrame)paintChart();
     }
-    loadCandles();loadPosition();
+    loadCandles();loadPosition();positionRefreshTimer=setInterval(loadPosition,30000);
+  }
+  function refreshOverviewResearch(a) {
+    const frameSection=detail.querySelector('#aa-market-frames'), memorySection=detail.querySelector('#aa-research-memory');
+    if(frameSection)paintMarketFrames(frameSection,a);
+    if(memorySection){
+      const symbol=a.identity.instrument_id,memory=object(data?.asset_research_memory?.[symbol]);
+      paintResearchMemory(memorySection,memory);
+    }
   }
   function renderDetail() {
-    chartObserver?.disconnect();
+    clearInterval(positionRefreshTimer);chartObserver?.disconnect();
     detail.replaceChildren();const body=node('div');body.id=tabPanelId;body.setAttribute('role','tabpanel');body.setAttribute('aria-labelledby',idPrefix+'aa-tab-'+activeTab);body.tabIndex=0;detail.append(body);
     const a=selected,row=a.selection,assessment=object(a.selection_assessment);if(activeTab!==0)overviewVersion++;
     paintHeaderQuote(savedQuote(a.identity.instrument_id));
@@ -384,7 +420,10 @@
       body.append(node('p','Saved technical assessments retain their source time; stale values are labelled and never treated as current.','aa-note'));
       const labels={'15m':'15m — Short-Term','1h':'1h — Medium-Term','4h':'4h — Higher-Timeframe'};
       const present=entries=>entries.filter(([,v])=>v!==undefined&&v!==null&&v!==''&&(!Array.isArray(v)||v.length));
-      frames.forEach(tf=>{
+      const hasSavedTechnical=frames.some(tf=>a.technical?.[tf]?.status==='ASSESSED'
+        &&Number.isFinite(Date.parse(a.technical[tf].evaluated_at))&&Date.parse(a.technical[tf].evaluated_at)<=Date.now());
+      if(!hasSavedTechnical)body.append(node('p','No retained 15m, 1h or 4h technical assessment is available for this asset.','aa-note'));
+      else frames.forEach(tf=>{
         const f=object(a.technical?.[tf]), original=object(f.recorded_payload), params=object(f.parameters);
         const block=section(labels[tf]);block.classList.add('aa-technical-frame');
         const expiry=Date.parse(f.expires_at), assessedAt=Date.parse(f.evaluated_at);
@@ -430,6 +469,7 @@
       else themeHost.append(node('p','Saved news themes are unavailable.'));
     } else if(activeTab===3){
       body.classList.add('aa-sol-tab');
+      body.append(node('p','These are retained AI assessments and position reviews. Current market conditions are shown under Overview and Technical Analysis.','aa-note'));
       const records=array(a.sol?.records).map(d=>({...d,activity_type:'ENTRY'}));
       const planKey=typeof planContext?.request_key==='string'&&/^[a-f0-9]{64}$/.test(planContext.request_key)?planContext.request_key:null;
       const original=planContext?.originating_decision;
@@ -472,7 +512,7 @@
         if(directions.childElementCount)card.append(directions);
         if(latest.execution)card.append(node('p',`Recorded outcome: ${value(latest.execution)}`,'aa-outcome'));
         card.append(reasoningBox(reasoning(latest)));
-        const technical=node('details',undefined,'aa-technical-details');technical.append(node('summary','Technical details'),pairs([['Position ID',latest.position_id],['Correlation ID',latest.request_key],['Cycle',latest.cycle_started_at],['Evidence references',array(latest.evidence_refs).join(', ')],['Record source',latest.source],['Blocking reason',[...array(latest.rejection),latest.error].filter(Boolean).join(', ')]].filter(([,v])=>v!==undefined&&v!=='')));const group=node('div',undefined,'aa-sol-evidence');group.append(technical,decisionEvidence(latest));card.append(group);markPlan(card,latest);return card;
+        const technical=node('details',undefined,'aa-technical-details'),risk=object(latest.risk);technical.append(node('summary','Decision assessment details'),pairs([['Confidence',latest.confidence],['Model',latest.model],['Proposed leverage',risk.leverage],['Proposed stop',risk.stop_loss],['Proposed target',risk.take_profit],['Position size',risk.position_size],['Position ID',latest.position_id],['Correlation ID',latest.request_key],['Cycle',latest.cycle_started_at],['Evidence references',array(latest.evidence_refs).join(', ')],['Record source',latest.source],['Blocking reason',[...array(latest.rejection),latest.error].filter(Boolean).join(', ')]].filter(([,v])=>v!==undefined&&v!=='')));const group=node('div',undefined,'aa-sol-evidence');group.append(technical,decisionEvidence(latest));card.append(group);markPlan(card,latest);return card;
       })():node('p','No AI decision or position review has been recorded for this asset.','aa-note')));
       if(planContext)body.append(body.firstChild);
       body.append(section('RESEARCH STATUS'));body.lastChild.classList.add('aa-sol-research');
@@ -496,7 +536,7 @@
       const decisionList=body.lastChild.querySelector('.aa-decision-list');
       if(decisionList)previous.forEach(d=>{const item=node('details',undefined,'aa-decision-row');const summary=node('summary');summary.append(node('time',time(d.timestamp)),badge(decisionName(d)||'UNKNOWN',decisionName(d)),node('span',typeName(d),'aa-type-badge'));if(d.execution)summary.append(node('span',value(d.execution),'aa-sol-execution'));item.append(summary);item.append(node('p',d.execution?`Recorded outcome: ${value(d.execution)}`:'Recorded outcome unavailable.','aa-outcome'),reasoningBox(reasoning(d)));
         const ev=array(d.evidence_refs);if(ev.length)item.append(pairs([['Supporting evidence',ev.join(', ')]]));
-        const technical=node('details',undefined,'aa-technical-details');technical.append(node('summary','Technical details'),pairs([['Position ID',d.position_id],['Correlation ID',d.request_key],['Cycle',d.cycle_started_at],['Record source',d.source],['Blocking reason',[...array(d.rejection),d.error].filter(Boolean).join(', ')],['Stop loss',d.stop_loss],['Technical details',d.technical_details]].filter(([,v])=>v!==undefined&&v!=='')));item.append(technical,decisionEvidence(d));if(d===matched){item.open=true;markPlan(item,d);}decisionList.append(item);});
+        const risk=object(d.risk),technical=node('details',undefined,'aa-technical-details');technical.append(node('summary','Decision assessment details'),pairs([['Confidence',d.confidence],['Model',d.model],['Proposed leverage',risk.leverage],['Proposed stop',risk.stop_loss],['Proposed target',risk.take_profit],['Position size',risk.position_size],['Position ID',d.position_id],['Correlation ID',d.request_key],['Cycle',d.cycle_started_at],['Record source',d.source],['Blocking reason',[...array(d.rejection),d.error].filter(Boolean).join(', ')],['Stop loss',d.stop_loss],['Technical details',d.technical_details]].filter(([,v])=>v!==undefined&&v!=='')));item.append(technical,decisionEvidence(d));if(d===matched){item.open=true;markPlan(item,d);}decisionList.append(item);});
     } else {
       const events=[];const add=(timestamp,type,summary,details,kind='trade')=>{if(asTime(timestamp)>-Infinity)events.push({timestamp,type,summary,details,kind});};
       array(a.sol?.records).forEach(d=>add(d.timestamp,'AI recommendation',`${value(d.decision||d.status)} · entry recommendation`,[['Recorded outcome',d.execution],['Position ID',d.position_id],['Correlation ID',d.request_key],['Evidence references',array(d.evidence_refs).join(', ')]].filter(([,v])=>v!==undefined&&v!==''),'recommendation'));
@@ -525,11 +565,11 @@
     if(items.length>historyCount){const more=node('button','Show more retained records','aa-history-more');more.type='button';more.addEventListener('click',()=>{historyCount=Math.min(30,historyCount+10);renderHistory();});target.append(more);}
     target.append(node('p',`Showing ${Math.min(historyCount,items.length)} of ${items.length} returned records (maximum 30). Rank is not applicable to Bybit Live trade history.`,'aa-note'));
   }
-  async function readEvidence(force=false) {
+  async function readEvidence(force=false, {includeLive=true}={}) {
     if(pendingEvidence)return pendingEvidence;
     if(!force&&cachedEvidence&&!cachedEvidence.fallback&&Date.now()-cachedAt<30000)return cachedEvidence;
     pendingEvidence=(async()=>{
-      const livePromise=fetchJson('live').catch(()=>null);
+      const livePromise=includeLive?fetchJson('live').catch(()=>null):Promise.resolve(null);
       let response;
       try {response=await fetchJson('asset-analysis');if(response.version!=='asset-analysis-read-v1'||response.mode!=='bybit_live'||response.read_only!==true)throw Error('Invalid evidence contract');}
       catch {response=fallback(await livePromise);}
@@ -538,6 +578,32 @@
       cachedEvidence=includeSavedIntelligence(includeUniverse(response,liveFeed));cachedAt=Date.now();return cachedEvidence;
     })();
     try{return await pendingEvidence;}finally{pendingEvidence=null;}
+  }
+  async function refreshSelectedEvidence() {
+    if(!selected||panel.hidden)return;
+    if(activeTab===2){
+      const host=detail.querySelector('.evolving-intelligence');
+      if(host&&window.EvolvingIntelligence){
+        const asset=selected.identity.instrument_id,scroll=detail.scrollTop;
+        const expanded=[...host.querySelectorAll('.evolving-theme[open]')].map(item=>item.dataset.themeId);
+        await window.EvolvingIntelligence.mount(host,{asset});
+        for(const id of expanded){const item=[...host.querySelectorAll('.evolving-theme')].find(node=>node.dataset.themeId===id);if(item)item.open=true;}
+        detail.scrollTop=scroll;
+      }
+      return;
+    }
+    const requested={...selected.identity}, side=selected.selection.side, version=requestVersion;
+    try {
+      const refreshed=await readEvidence(true,{includeLive:false});
+      if(version!==requestVersion||!selected||panel.hidden)return;
+      const next=refreshed.assets.find(a=>a.selection.side===side
+        &&['exchange','instrument_id','instrument_type'].every(k=>a.identity?.[k]===requested[k]));
+      if(!next)return;
+      data=refreshed;selected=next;
+      if(activeTab===0){refreshOverviewResearch(next);updateQuoteDisplay(savedQuote(next.identity.instrument_id));return;}
+      const panelScroll=panel.scrollTop,detailScroll=detail.scrollTop;
+      renderDetail();panel.scrollTop=panelScroll;detail.scrollTop=detailScroll;
+    } catch { /* Retain the last saved view when a refresh is temporarily unavailable. */ }
   }
   let preparedEvidence, preparedAt;
   async function supportedInstruments() {
@@ -571,7 +637,7 @@
       if(version===requestVersion)detail.replaceChildren(node('p','UNAVAILABLE · Bybit Live asset evidence could not be verified. Close and reopen to retry.','aa-note'));
     } finally {if(version===requestVersion)panel.setAttribute('aria-busy','false');}
   }
-  function clear(keepContent=false){activeQuote=null;clearQuoteExpiry();chartObserver?.disconnect();requestVersion++;planContext=null;selected=null;if(!keepContent){tabs.replaceChildren();detail.replaceChildren();}panel.setAttribute('aria-busy','false');}
+  function clear(keepContent=false){activeQuote=null;clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();requestVersion++;planContext=null;selected=null;if(!keepContent){tabs.replaceChildren();detail.replaceChildren();}panel.setAttribute('aria-busy','false');}
   async function load() {
     $('refresh').disabled=true;host.setAttribute('aria-busy','true');$('status').textContent='Loading Bybit Live evidence…';close();
     try {
