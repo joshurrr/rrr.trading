@@ -4,23 +4,35 @@ const source=name=>fs.readFileSync(require('node:path').join(__dirname,'..',name
 test('breadth rows distinguish participation, median return and paired momentum',async({page})=>{
  const pulse=source('index.html').match(/<section id="home-market-pulse"[\s\S]*?<\/section>/)[0];
  await page.setContent(`<body id="home"><main id="v4-overview"><div class="home-market-strip"><div id="home-market-cards"></div>${pulse}</div></main></body>`);
+ await page.addStyleTag({content:source('style.css')});
  await page.addStyleTag({content:source('homepage-redesign-dashboard.css')});
  await page.addScriptTag({content:source('homepage-redesign-dashboard.js')});
  await page.evaluate(()=>{
   const close=Date.parse('2026-11-16T02:50:00Z'),iso=t=>new Date(t).toISOString();
   const row=(up_pct,down_pct,covered=20)=>({up_pct,down_pct,covered});
+  const daily={state:'CURRENT',source_at:iso(close),observed_at:iso(close+20_000),expires_at:iso(close+600_000),health:'AVAILABLE',
+    values:{rising_24h_pct:65,falling_24h_pct:35,assets_included:20}};
+  const market_prices=Object.fromEntries(['BTCUSDT','ETHUSDT'].map((symbol,i)=>[symbol,{symbol,source:'bybit',availability:'AVAILABLE',
+    price:i?3500:68000,change_24h_pct:2.5,source_at:iso(close),observed_at:iso(close+20_000),expires_at:iso(close+600_000)}]));
   const crypto_breadth={tracked:20,source_at:iso(close),observed_at:iso(close+20_000),expires_at:iso(close+600_000),
     frames:{'5m':row(10,90),'15m':row(30,65),'1h':row(80,20),'4h':row(15,75,18)},
     momentum:{'5m':{median_pct:0,delta_pp:0,paired:20},'1h':{median_pct:0.9299,delta_pp:-0.403,paired:20},
       '4h':{median_pct:-0.3339,delta_pp:0.2168,paired:17}}};
-  window.deliverBreadth=(offset,directions,changes)=> {
+  window.deliverBreadth=(offset,directions,changes,scenario={})=> {
    if(directions)Object.keys(crypto_breadth.frames).forEach((key,i)=>{
     crypto_breadth.frames[key]=directions[i]>0?row(75,25):row(25,75);
     crypto_breadth.momentum[key]={median_pct:directions[i]/2,delta_pp:changes[i]/4,paired:20,
       improving_pct:changes[i]>0?75:changes[i]<0?25:50,deteriorating_pct:changes[i]<0?75:changes[i]>0?25:50};
    });
+   if(scenario.frames)Object.entries(scenario.frames).forEach(([key,value])=>{
+    crypto_breadth.frames[key]=row(value.up,value.down);
+    crypto_breadth.momentum[key]={median_pct:value.median,delta_pp:value.delta,paired:20,
+      improving_pct:value.improving,deteriorating_pct:value.deteriorating};
+   });
+   if(scenario.daily)daily.values={rising_24h_pct:scenario.daily.up,falling_24h_pct:scenario.daily.down,assets_included:20};
+   if(scenario.prices)Object.values(market_prices).forEach((item,i)=>{item.change_24h_pct=scenario.prices[i];});
    window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{
-    data:{version:'live-read-api-v1',mode:'bybit_live',served_at:iso(close+60_000),overview:{crypto_breadth}},
+    data:{version:'live-read-api-v1',mode:'bybit_live',served_at:iso(close+60_000),market_prices,overview:{breadth:daily,crypto_breadth}},
     diagnostics:{estimated_server_time_ms:close+offset}}}));
   };
   window.deliverBreadth(60_000);
@@ -43,23 +55,90 @@ test('breadth rows distinguish participation, median return and paired momentum'
  await expect(frames.nth(2)).not.toContainText('Median +0.9299%');
  const title=page.locator('#home-pulse-condition-title');
  const assessment=page.locator('#home-pulse-condition');
- await expect(title).toHaveText('Breadth stale');
+ await expect(title).toHaveText('24H MARKET BREADTH STALE');
  const up=[1,1,1,1],down=[-1,-1,-1,-1],split=[1,1,-1,-1];
  for(const [directions,changes,headline,tone] of [
-  [up,up,'Buying pressure building','positive'],
-  [down,down,'Selling pressure building','negative'],
-  [split,up,'Momentum Recovering, LONG TIME','mixed'],
-  [down,up,'Selling pressure easing','mixed'],
-  [up,down,'Rally losing momentum','mixed'],
-  [split,[1,1,0,-1],'Recovery attempt','mixed'],
-  [down,[-1,1,1,-1],'Decliners lead','negative'],
-  [up,[1,-1,-1,1],'Advancers lead','positive'],
-  [split,[-1,1,1,-1],'NO CLEAR DIRECTION - IM FEELING DIZZY','mixed'],
+  [up,up,'STRONG BULLISH MOMENTUM','positive'],
+  [down,down,'POTENTIAL BEARISH REVERSAL','mixed'],
+  [split,up,'BULLISH MARKET - MOMENTUM STRENGTHENING','positive'],
+  [down,up,'BULLISH MARKET - MOMENTUM WEAKENING','mixed'],
+  [up,down,'BULLISH MARKET - MOMENTUM WEAKENING','mixed'],
+  [split,[1,1,0,-1],'BULLISH MARKET - MOMENTUM STRENGTHENING','positive'],
+  [down,[-1,1,1,-1],'BULLISH MARKET - MOMENTUM WEAKENING','mixed'],
+  [up,[1,-1,-1,1],'BULLISH MARKET - MIXED MOMENTUM','mixed'],
+  [split,[-1,1,1,-1],'BULLISH MARKET - MIXED MOMENTUM','mixed'],
  ]){
   await page.evaluate(([d,c])=>window.deliverBreadth(60_000,d,c),[directions,changes]);
   await expect(title).toHaveText(headline);
   await expect(assessment).toHaveAttribute('data-tone',tone);
  }
+ await page.evaluate(()=>window.deliverBreadth(60_000,null,null,{daily:{up:86,down:14},prices:[8.56,7.41],frames:{
+  '5m':{up:85,down:15,median:.8,delta:.5,improving:75,deteriorating:25},
+  '15m':{up:40,down:60,median:-.3,delta:-.5,improving:25,deteriorating:75},
+  '1h':{up:35,down:65,median:-.7,delta:-.8,improving:25,deteriorating:75},
+  '4h':{up:70,down:30,median:.5,delta:.4,improving:75,deteriorating:25},
+ }}));
+ await expect(title).toHaveText('BULLISH MARKET - SHORT-TERM PULLBACK');
+ await expect(page.locator('#home-pulse-condition-note')).toHaveText('Broad 24-hour market rally with mixed intraday momentum and strengthening 5-minute participation.');
+ await expect(assessment).toHaveAttribute('data-tone','positive');
+ for(const [width,label] of [[1440,'desktop'],[390,'mobile']]){
+  await page.setViewportSize({width,height:900});
+  expect(await assessment.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  await assessment.screenshot({path:`.runtime/home-market-direction-${label}.png`});
+ }
+ await page.evaluate(()=>window.deliverBreadth(60_000,null,null,{daily:{up:50,down:50},prices:[2,-1],frames:Object.fromEntries(
+  ['5m','15m','1h','4h'].map(key=>[key,{up:50,down:50,median:0,delta:0,improving:50,deteriorating:50}]))}));
+ await expect(title).toHaveText('MIXED MARKET - NO CLEAR DIRECTION');
+ await expect(assessment).toHaveAttribute('data-tone','mixed');
+});
+
+test('bearish market summaries distinguish strengthening, relief rallies and reversal evidence',async({page})=>{
+ const pulse=source('index.html').match(/<section id="home-market-pulse"[\s\S]*?<\/section>/)[0];
+ await page.setContent(`<body id="home"><main id="v4-overview"><div class="home-market-strip"><div id="home-market-cards"></div>${pulse}</div></main></body>`);
+ await page.addStyleTag({content:source('style.css')});
+ await page.addStyleTag({content:source('homepage-redesign-dashboard.css')});
+ await page.addScriptTag({content:source('homepage-redesign-dashboard.js')});
+ await page.evaluate(()=>{
+  let turn=0;
+  window.sendDirection=scenario=>{
+   const now=Date.now()+(++turn)*2000,iso=value=>new Date(value).toISOString(),source=iso(now-2000),observed=iso(now-1000),expires=iso(now+300000);
+   const frames={},momentum={};
+   for(const key of ['5m','15m','1h','4h']){
+    const item=scenario.frames[key];frames[key]={up_pct:item.up,down_pct:item.down,covered:20};
+    momentum[key]={median_pct:item.median,delta_pp:item.delta,paired:20,improving_pct:item.improving,deteriorating_pct:item.deteriorating};
+   }
+   const market_prices=Object.fromEntries(['BTCUSDT','ETHUSDT'].map((symbol,index)=>[symbol,{symbol,source:'bybit',availability:'AVAILABLE',
+    price:index?3500:68000,change_24h_pct:scenario.prices[index],source_at:source,observed_at:observed,expires_at:expires}]));
+   const breadth={state:'CURRENT',source_at:source,observed_at:observed,expires_at:expires,health:'AVAILABLE',
+    values:{rising_24h_pct:scenario.dailyUp,falling_24h_pct:scenario.dailyDown,assets_included:20}};
+   const crypto_breadth={tracked:20,source_at:source,observed_at:observed,expires_at:expires,frames,momentum};
+   window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{
+    data:{version:'live-read-api-v1',mode:'bybit_live',served_at:observed,market_prices,overview:{breadth,crypto_breadth}},
+    diagnostics:{estimated_server_time_ms:now}}}));
+  };
+  const bearish={dailyUp:14,dailyDown:86,prices:[-8.56,-7.41]};
+  window.sendDirection({...bearish,frames:Object.fromEntries(['5m','15m','1h','4h'].map(key=>[key,
+   {up:20,down:80,median:-.8,delta:-.6,improving:25,deteriorating:75}]))});
+ });
+ const title=page.locator('#home-pulse-condition-title'),assessment=page.locator('#home-pulse-condition');
+ await expect(title).toHaveText('STRONG BEARISH MOMENTUM');
+ await expect(assessment).toHaveAttribute('data-tone','negative');
+ await page.evaluate(()=>window.sendDirection({dailyUp:14,dailyDown:86,prices:[-8.56,-7.41],frames:{
+  '5m':{up:20,down:80,median:-.8,delta:-.6,improving:25,deteriorating:75},
+  '15m':{up:75,down:25,median:.6,delta:.5,improving:75,deteriorating:25},
+  '1h':{up:70,down:30,median:.7,delta:.6,improving:75,deteriorating:25},
+  '4h':{up:20,down:80,median:-.9,delta:-.7,improving:25,deteriorating:75},
+ }}));
+ await expect(title).toHaveText('BEARISH MARKET - RELIEF RALLY');
+ await expect(assessment).toHaveAttribute('data-tone','mixed');
+ await page.evaluate(()=>window.sendDirection({dailyUp:14,dailyDown:86,prices:[-8.56,-7.41],frames:{
+  '5m':{up:75,down:25,median:.8,delta:.6,improving:75,deteriorating:25},
+  '15m':{up:70,down:30,median:.7,delta:.5,improving:75,deteriorating:25},
+  '1h':{up:65,down:35,median:.4,delta:.3,improving:75,deteriorating:25},
+  '4h':{up:20,down:80,median:-.8,delta:-.5,improving:25,deteriorating:75},
+ }}));
+ await expect(title).toHaveText('POTENTIAL BULLISH REVERSAL');
+ await expect(assessment).toHaveAttribute('data-tone','mixed');
 });
 
 test('shared homepage refresh retains observations across expiry, timeout, partial and older responses',async({page})=>{

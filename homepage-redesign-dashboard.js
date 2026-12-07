@@ -118,46 +118,82 @@
     }
     return null;
   }
-  function breadthCondition(frames){
-    if(frames.some(frame=>frame.state==='STALE')){
-      return ['neutral','Breadth stale','Waiting for a fresh Bybit close.'];
+  function breadthCondition(daily,frames,assets){
+    if(!daily||daily.state==='UNAVAILABLE')return ['neutral','24H MARKET EVIDENCE UNAVAILABLE','Current 24-hour market breadth is unavailable; direction is not classified.'];
+    if(daily.state==='STALE')return ['neutral','24H MARKET BREADTH STALE','The 24-hour breadth reading has expired; direction is not classified from stale data.'];
+    if(daily.partial)return ['neutral','24H MARKET BREADTH INCOMPLETE','24-hour breadth coverage is partial; direction is not classified from incomplete data.'];
+    const dailyDirection=breadthDirection(daily);
+    const market=dailyDirection==='positive'?'BULLISH':dailyDirection==='negative'?'BEARISH':null;
+    if(!market){
+      if(frames.some(frame=>frame.state==='STALE'))return ['neutral','INTRADAY BREADTH STALE','24-hour breadth is near balance and current intraday breadth is stale.'];
+      if(frames.some(frame=>frame.state!=='CURRENT'||!frame.tone||frame.covered!==frame.tracked||frame.paired!==frame.covered||
+        frame.median===null||frame.delta===null||frame.improving===null||frame.deteriorating===null)){
+        return ['neutral','MARKET DIRECTION EVIDENCE INCOMPLETE','24-hour breadth is near balance and intraday evidence is incomplete.'];
+      }
     }
-    if(frames.some(frame=>!frame.tone||frame.covered!==frame.tracked||frame.paired!==frame.covered||
-      frame.median===null||frame.delta===null||frame.improving===null||frame.deteriorating===null)){
-      return ['neutral','Breadth assessment unavailable','Current participation and paired momentum need complete coverage.'];
+    const frameUnavailable=frames.some(frame=>frame.state==='UNAVAILABLE'||!frame.tone||frame.covered!==frame.tracked||
+      frame.paired!==frame.covered||frame.median===null||frame.delta===null||frame.improving===null||frame.deteriorating===null);
+    const frameStale=frames.some(frame=>frame.state==='STALE');
+    if(market&&(frameStale||frameUnavailable)){
+      return ['mixed',market+' MARKET - INTRADAY EVIDENCE '+(frameStale?'STALE':'INCOMPLETE'),
+        '24-hour market breadth is '+market.toLowerCase()+', but intraday momentum is '+(frameStale?'stale':'incomplete')+'.'];
     }
     const directions=frames.map(frame=>{
       const direction=breadthDirection(frame);
-      if((direction==='positive'&&frame.median>0)||(direction==='negative'&&frame.median<0))return direction;
-      return 'neutral';
+      return (direction==='positive'&&frame.median>0)||(direction==='negative'&&frame.median<0)?direction:'neutral';
     });
     const changes=frames.map(({delta,improving,deteriorating})=>{
       const direction=breadthDirection({up:improving,down:deteriorating});
-      if((direction==='positive'&&delta>0)||(direction==='negative'&&delta<0))return direction;
-      return 'neutral';
+      return (direction==='positive'&&delta>0)||(direction==='negative'&&delta<0)?direction:'neutral';
     });
     const all=(values,direction)=>values.every(value=>value===direction);
-    if(all(changes,'positive')){
-      if(all(directions,'positive'))return ['positive','Buying pressure building','Gains are widespread and momentum is strengthening.'];
-      if(all(directions,'negative'))return ['mixed','Selling pressure easing','Declines still dominate, but momentum is improving.'];
-      return ['mixed','Momentum Recovering, LONG TIME',directions.includes('negative')
-        ?'Market momentum is improving, although some timeframes remain bearish.'
-        :'Market momentum is improving while participation remains uneven.'];
+    const count=(values,direction)=>values.filter(value=>value===direction).length;
+    const movements=assets.filter(asset=>asset.state==='CURRENT'&&Number.isFinite(asset.change24h)).map(asset=>
+      asset.change24h>0?'positive':asset.change24h<0?'negative':'neutral');
+    const assetDirection=movements.length===2&&movements.every(value=>value===movements[0])?movements[0]:null;
+    const assetNote=movements.length<2?' BTC and ETH 24-hour confirmation is incomplete.':
+      assetDirection===null?' BTC and ETH performance is mixed.':dailyDirection==='neutral'
+        ?' BTC and ETH moved '+(assetDirection==='positive'?'higher':'lower')+' while 24-hour breadth stayed near balance.'
+        :assetDirection==='neutral'?' BTC and ETH moves are flat against 24-hour breadth.':
+          assetDirection!==dailyDirection?' BTC and ETH diverge from 24-hour breadth.':'';
+    const shortText=()=>{
+      const intraday=directions.includes('positive')&&directions.includes('negative')?'mixed intraday momentum':
+        all(directions,'positive')?'bullish intraday momentum':all(directions,'negative')?'bearish intraday momentum':'near-balanced intraday momentum';
+      const five=changes[0]===dailyDirection&&directions[0]===dailyDirection
+        ?dailyDirection==='positive'?'strengthening 5-minute participation':'strengthening 5-minute selling'
+        :changes[0]===opposite?dailyDirection==='positive'?'weakening 5-minute participation':'easing 5-minute selling'
+          :changes[0]===dailyDirection?'improving 5-minute participation':'mixed 5-minute participation';
+      return 'Broad 24-hour market '+(dailyDirection==='positive'?'rally':'decline')+' with '+intraday+' and '+five+'.'+assetNote;
+    };
+    if(!market){
+      if(all(directions,'positive')&&count(changes,'positive')>=3)return ['positive','BULLISH MOMENTUM - 24H BREADTH NEAR BALANCE','Intraday participation and paired returns are rising, while 24-hour breadth remains near balance.'+assetNote];
+      if(all(directions,'negative')&&count(changes,'negative')>=3)return ['negative','BEARISH MOMENTUM - 24H BREADTH NEAR BALANCE','Intraday participation and paired returns are falling, while 24-hour breadth remains near balance.'+assetNote];
+      return ['mixed','MIXED MARKET - NO CLEAR DIRECTION','24-hour advances and declines are near balance, with no consistent intraday direction.'+assetNote];
     }
-    if(all(changes,'negative')){
-      if(all(directions,'negative'))return ['negative','Selling pressure building','Declines are widespread and momentum is weakening further.'];
-      if(directions.includes('positive'))return ['mixed','Rally losing momentum','Gains are still broad in places, but momentum is deteriorating.'];
+    const direction=dailyDirection,opposite=direction==='positive'?'negative':'positive';
+    const dailyLead=direction==='positive'?daily.up-daily.down:daily.down-daily.up;
+    const dailyStrong=(direction==='positive'?daily.up:daily.down)>=60&&dailyLead>=25;
+    const broad=market+' MARKET';
+    const note=shortText();
+    if(directions[1]===opposite&&directions[2]===opposite&&directions[3]===direction&&
+      (directions[0]===direction||changes[0]===direction)){
+      return [direction==='positive'?'positive':'mixed',direction==='positive'
+        ?'BULLISH MARKET - SHORT-TERM PULLBACK':'BEARISH MARKET - RELIEF RALLY',note];
     }
-    if(all(changes.slice(0,2),'positive')&&directions.slice(2).includes('negative')){
-      return ['mixed','Recovery attempt','Short-term momentum is improving while longer windows remain under pressure.'];
+    if(directions.slice(0,3).every(value=>value===opposite)&&changes.slice(0,2).every(value=>value===opposite)){
+      return ['mixed','POTENTIAL '+(direction==='positive'?'BEARISH':'BULLISH')+' REVERSAL',
+        'Shorter timeframes and paired momentum oppose the broader 24-hour '+market.toLowerCase()+' direction; a reversal is not confirmed.'+assetNote];
     }
-    if(all(directions,'negative')){
-      return ['negative','Decliners lead','Declines lead across the tracked windows, while momentum varies by timeframe.'];
+    if(dailyStrong&&all(directions,direction)&&all(changes,direction)&&assetDirection===direction){
+      return [direction,'STRONG '+market+' MOMENTUM','24-hour breadth, BTC/ETH performance, timeframe median returns and momentum acceleration align.'];
     }
-    if(all(directions,'positive')){
-      return ['positive','Advancers lead','Gains lead across the tracked windows, while momentum varies by timeframe.'];
+    if(changes[0]===direction&&directions[0]===direction&&count(changes,direction)>count(changes,opposite)){
+      return [direction,broad+' - MOMENTUM STRENGTHENING',note];
     }
-    return ['mixed','NO CLEAR DIRECTION - IM FEELING DIZZY','Participation and momentum give no consistent directional signal.'];
+    if(count(changes,opposite)>count(changes,direction)||count(directions,opposite)>count(directions,direction)){
+      return ['mixed',broad+' - MOMENTUM WEAKENING',note];
+    }
+    return ['mixed',broad+' - MIXED MOMENTUM',note];
   }
   function renderTimeframe(frame){
     const {label,up,down,neutral,missing,covered,tracked,tone,source,state,median,paired,delta}=frame;
@@ -203,7 +239,7 @@
     if(gaps.length)card.append(node('small',gaps.join(' · ')));
     return card;
   }
-  function renderPulse(daily,frames){
+  function renderPulse(daily,frames,assets){
     const total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
     const source=$('home-pulse-source'),intraday=frames[0];
     if(source)source.textContent=intraday.state==='UNAVAILABLE'?'Intraday source unavailable':
@@ -218,7 +254,7 @@
       total.title='Source · '+date(daily.source);
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
-    const [tone,title,note]=breadthCondition(frames);
+    const [tone,title,note]=breadthCondition(daily,frames,assets||[]);
     const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
     $('home-pulse-condition-title').textContent=title;
@@ -295,7 +331,7 @@
       const saved=prices.get(symbol),stale=!ok||saved!==undefined&&(now>=stamp(saved.expires_at)||saved.source_at!==item?.source_at);
       add(symbol,saved?'$'+fmt(Math.round(num(saved.price)),0):'Unavailable',saved?pct(saved.change_24h_pct)+' · 24h · Source: '+date(saved.source_at)+' · Expires: '+date(saved.expires_at):'—',saved?stale?'STALE':'CURRENT':'UNAVAILABLE',saved?.source_at);
       const move=saved?num(saved.change_24h_pct):null;
-      Object.assign(rows[rows.length-1],{note:move===null?'Change unavailable':(stale?'STALE · ':'')+(move>0?'\u25b2 ':move<0?'\u25bc ':'')+pct(move)+' · 24h',tone:move>0?'positive':move<0?'negative':'neutral'});
+      Object.assign(rows[rows.length-1],{note:move===null?'Change unavailable':(stale?'STALE · ':'')+(move>0?'\u25b2 ':move<0?'\u25bc ':'')+pct(move)+' · 24h',tone:move>0?'positive':move<0?'negative':'neutral',change24h:move});
       rows[rows.length-1].history=saved&&!stale?sparklinePoints(data.market_price_history?.[symbol+'USDT'],symbol,now):null;
     }
     const breadth=overview.breadth,b=breadth?.values||{},bs=viewState(breadth,now),up=num(b.rising_24h_pct),down=num(b.falling_24h_pct);
@@ -368,7 +404,7 @@
     }
     fearFace.update(currentFear?value:null);
     if(timestampNode)timestampNode.textContent=updated+(retained?' · Refresh failed · Showing last received data':'');
-    if(pulse)renderPulse(daily,intraday);
+    if(pulse)renderPulse(daily,intraday,rows.slice(0,2));
   }
   const headerDocument=document.documentElement.classList.contains('radio-framed')?window.parent.document:document;
   for(const selector of ['.header-targets','.header-commentary']){
