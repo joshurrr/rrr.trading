@@ -78,9 +78,9 @@ for (const count of [0, 1, 2, 6]) {
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
-    const aside = terminal.locator('.home-terminal-aside');
-    await expect(aside).toHaveAttribute('data-mood', count === 0 ? 'restless' : 'steady');
-    await expect(aside).toContainText(count === 0 ? 'I wanna gamble' : 'sitting on my hands');
+    const note = terminal.locator('.home-terminal-note');
+    await expect(note).toContainText('Scheduled AI window in');
+    await expect(terminal).not.toContainText('Table talk');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-check')).toBeVisible();
@@ -125,7 +125,7 @@ for (const count of [0, 1, 2, 6]) {
       expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
     }
     expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
-    await expect(aside).toBeVisible();
+    await expect(note).toHaveCount(1);
     await expect.poll(() => terminal.getByRole('region').evaluate(node => node.scrollTop)).toBe(0);
     if (count === 1) {
       near(cards[0].height, cards[1].height);
@@ -163,27 +163,26 @@ test('terminal shows a full-width red banner for confirmed SOL credit exhaustion
   expect(errors).toEqual([]);
 });
 
-test('table talk waits for verified current inventory and respects reduced motion', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await setup(page, 0, () => activity(), {inventory: () => ({verified_inventory: false})});
-  const aside = page.locator('.home-terminal-aside');
-  await expect(page.locator('#home-research-terminal').getByRole('status')).toHaveText('LIVE');
-  await expect(aside).toBeHidden();
-
-  const renderInventory = expires => page.evaluate(expires => {
-    const now = Date.now();
-    window.HomeDemoPositions.render({
-      version: 'live-read-api-v1', mode: 'bybit_live',
-      open_positions: { availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', items: [],
-        verified_inventory: true, as_of: new Date(now - 1000).toISOString(),
-        expires_at: new Date(now + expires).toISOString() },
-    });
-  }, expires);
-  await renderInventory(60000);
-  await expect(aside).toBeVisible();
-  await expect(aside).toHaveCSS('animation-name', 'none');
-  await renderInventory(-500);
-  await expect(aside).toBeHidden();
+test('research status sits below the heading and the activity viewport fills the remaining panel', async ({ page }) => {
+  await setup(page, 0, () => activity({phase:'RESEARCHING', note:'Research window in progress.', next_assessment_at:null}));
+  const terminal = page.locator('#home-research-terminal');
+  const header = terminal.locator('.home-terminal-header');
+  const statusRow = terminal.locator('.home-terminal-footer');
+  const note = terminal.locator('.home-terminal-note');
+  const viewport = terminal.getByRole('region');
+  await expect(note).toHaveText('Research window in progress.');
+  await expect(terminal).not.toContainText('Table talk');
+  await expect(note).toHaveCount(1);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width, height:900});
+    const headingBox = await bounds(header);
+    const noteBox = await bounds(note);
+    const statusBox = await bounds(statusRow);
+    const viewportBox = await bounds(viewport);
+    expect(noteBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+    expect(statusBox.y).toBeLessThan(viewportBox.y);
+    expect(viewportBox.height).toBeGreaterThan(100);
+  }
 });
 
 test('terminal translates Bybit price coverage into a price pulse', async ({ page }) => {
