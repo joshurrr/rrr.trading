@@ -91,7 +91,16 @@
     terminal.dataset.state = label;
     terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
-    if (note.textContent !== present(message)) note.textContent = present(message);
+    const displayMessage = present(message);
+    const countdown = /( · Scheduled AI window in )(\d{2}:\d{2})$/.exec(displayMessage);
+    if (countdown && note.textContent !== displayMessage) {
+      const highlight = document.createElement('span');
+      highlight.className = 'home-terminal-countdown';
+      highlight.textContent = countdown[2];
+      note.replaceChildren(document.createTextNode(displayMessage.slice(0, countdown.index) + countdown[1]), highlight);
+    } else if (!countdown && note.textContent !== displayMessage) {
+      note.textContent = displayMessage;
+    }
     note.title = note.textContent;
   }
 

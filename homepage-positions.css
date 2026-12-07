@@ -160,16 +160,18 @@
   margin:0 0 9px; padding:7px 9px; border:1px solid #bf4654; border-radius:5px;
   background:#35141c; color:#ff6676; text-align:center; font-size:14px; font-weight:800;
 }
-#home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid #174254; }
+#home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:12px; border-bottom:1px solid #174254; }
 #home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#adecf8; }
+#home .home-terminal-radar-sweep { transform-origin:12px 12px; animation:home-terminal-radar-sweep 3.6s linear infinite; }
 #home #v4-overview .home-terminal-header h3 { flex:1; min-width:0; margin:0; color:var(--text); font-size:clamp(16px,10cqi,22px); line-height:1.2; overflow-wrap:anywhere; }
 #home :is(.home-terminal-status,.home-terminal-executed,.home-terminal-viewport,.home-terminal-footer) { font-family:ui-monospace,Consolas,"Liberation Mono",monospace; }
 #home .home-terminal-executed { position:absolute; z-index:1; inset-inline-end:0; top:0; background:#0c2827; color:#54f0b7; border:1px solid #208966; border-radius:4px; padding:1px 5px; font-size:10px; font-weight:700; white-space:nowrap; }
-#home .home-terminal-status { color:#a4b7c6; font-size:10px; font-weight:700; white-space:nowrap; }
-#home .home-terminal-status::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
+#home .home-terminal-status { color:#a4b7c6; font-size:11px; font-weight:700; white-space:nowrap; }
+#home .home-terminal-status::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-status { color:#54f0b7; }
 #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before { box-shadow:0 0 7px #54f07e8c; animation:home-terminal-pulse 2.8s ease-in-out infinite; }
 #home .home-research-terminal:is([data-state="STALE"], [data-state="DEGRADED"]) .home-terminal-status { color:#f0c778; }
+#home .home-terminal-countdown { color:#66ddf3; font-weight:700; white-space:nowrap; text-shadow:0 0 7px #66ddf342; }
 #home .home-terminal-viewport { position:relative; min-height:0; contain:size; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:transparent transparent; }
 #home .home-terminal-viewport.is-scrolling, #home .home-terminal-viewport:focus-visible { scrollbar-color:#246576 transparent; }
 #home .home-terminal-viewport:focus-visible { outline:2px solid #80e8ff; outline-offset:-2px; }
@@ -191,7 +193,7 @@
 #home .home-terminal-check { display:inline-block; margin-inline-start:.5em; color:#54f0b7; }
 #home .home-terminal-check::before { content:"✓"; }
 #home #v4-overview .home-terminal-empty { margin:10px 0; color:#9cb8c9; }
-#home .home-terminal-footer { min-width:0; border-top:1px solid #174254; padding-top:9px; color:#a6c4d2; font-size:11px; }
+#home .home-terminal-footer { min-width:0; padding-top:8px; color:#a6c4d2; font-size:12px; }
 #home .home-terminal-cursor { display:inline-block; width:6px; height:10px; margin-inline-start:6px; vertical-align:-1px; background:#6de5ec; opacity:.55; }
 #home .home-terminal-cursor { animation:home-terminal-blink 1.6s step-end infinite; }
 #home .home-terminal-progress { display:none; width:.75em; height:.75em; margin-inline-end:6px; border:1px solid #246576; border-top-color:#6de5ec; border-radius:50%; }
@@ -199,8 +201,10 @@
 @keyframes home-terminal-pulse { 50% { opacity:.32; } }
 @keyframes home-terminal-blink { 50% { opacity:0; } }
 @keyframes home-terminal-spin { to { transform:rotate(1turn); } }
+@keyframes home-terminal-radar-sweep { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) {
   #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before,
+  #home .home-terminal-radar-sweep,
   #home .home-terminal-cursor,
   #home .home-research-terminal[data-phase="RESEARCHING"] .home-terminal-progress { animation:none; }
 }

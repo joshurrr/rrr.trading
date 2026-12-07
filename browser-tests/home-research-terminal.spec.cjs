@@ -164,15 +164,24 @@ test('terminal shows a full-width red banner for confirmed SOL credit exhaustion
 });
 
 test('research status sits below the heading and the activity viewport fills the remaining panel', async ({ page }) => {
-  await setup(page, 0, () => activity({phase:'RESEARCHING', note:'Research window in progress.', next_assessment_at:null}));
+  await setup(page, 0, () => activity());
   const terminal = page.locator('#home-research-terminal');
   const header = terminal.locator('.home-terminal-header');
   const statusRow = terminal.locator('.home-terminal-footer');
   const note = terminal.locator('.home-terminal-note');
   const viewport = terminal.getByRole('region');
-  await expect(note).toHaveText('Research window in progress.');
+  await expect(note).toContainText('Scheduled AI window in');
+  const countdown = note.locator('.home-terminal-countdown');
+  await expect(countdown).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(countdown).toHaveCSS('color', 'rgb(102, 221, 243)');
   await expect(terminal).not.toContainText('Table talk');
   await expect(note).toHaveCount(1);
+  await expect(note).toHaveCSS('font-size', '12px');
+  await expect(terminal.locator('.home-terminal-status')).toHaveCSS('font-size', '11px');
+  await expect(terminal.locator('.home-terminal-radar-sweep')).toHaveCSS('animation-name', 'home-terminal-radar-sweep');
+  const statusDotAnimation = await terminal.locator('.home-terminal-status').evaluate(node =>
+    getComputedStyle(node, '::before').animationName);
+  expect(statusDotAnimation).toBe('home-terminal-pulse');
   for (const width of [1440, 390]) {
     await page.setViewportSize({width, height:900});
     const headingBox = await bounds(header);
@@ -182,7 +191,13 @@ test('research status sits below the heading and the activity viewport fills the
     expect(noteBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
     expect(statusBox.y).toBeLessThan(viewportBox.y);
     expect(viewportBox.height).toBeGreaterThan(100);
+    await terminal.screenshot({path:`.runtime/home-research-radar-${width === 390 ? 'mobile' : 'desktop'}.png`});
   }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(terminal.locator('.home-terminal-radar-sweep')).toHaveCSS('animation-name', 'none');
+  const reducedMotionDotAnimation = await terminal.locator('.home-terminal-status').evaluate(node =>
+    getComputedStyle(node, '::before').animationName);
+  expect(reducedMotionDotAnimation).toBe('none');
 });
 
 test('terminal translates Bybit price coverage into a price pulse', async ({ page }) => {
