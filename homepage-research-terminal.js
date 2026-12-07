@@ -54,7 +54,10 @@
     const exhausted = !failed && telemetry?.creditBalanceExhausted === true;
     creditBanner.hidden = !exhausted;
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
-    const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
+    const researchComponents = telemetry?.components.filter(row =>
+      row.label === 'Trading worker' || row.label === 'Market breadth') ?? [];
+    const current = !failed && researchComponents.some(row =>
+      ['CURRENT', 'DEGRADED'].includes(row.state) && now < row.expiresAt);
     let label = 'CONNECTING';
     let message = 'Connecting to research telemetry.';
     let phase = '';
@@ -64,13 +67,13 @@
       if (history.size) message += ' Showing last recorded events.';
     } else if (telemetry) {
       const issues = telemetry.components.filter(row => row.state === 'DEGRADED' || now >= row.expiresAt);
+      const researchIssues = issues.filter(row => row.label === 'Trading worker' || row.label === 'Market breadth');
       let delay = Math.min(telemetry.expiresAt - now,
         ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
       if (current) {
-        phase = exhausted || issues.length ? 'DEGRADED' : telemetry.phase;
+        phase = exhausted || researchIssues.length ? 'DEGRADED' : telemetry.phase;
         label = ['DEGRADED', 'DISABLED'].includes(phase) ? phase : 'LIVE';
-        message = issues.length ? issues.map(row => now >= row.expiresAt ?
-          row.label + ' stale.' : row.note || row.label + ' degraded.').join(' · ') : telemetry.note;
+        message = telemetry.note;
         const remaining = telemetry.nextAssessmentAt - now;
         if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
           const seconds = Math.ceil(remaining / 1000);
