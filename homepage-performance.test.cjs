@@ -31,7 +31,9 @@ const staleLive={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now)
       financials:{estimated_net_pnl_usdt:null,last_known_estimated_net_pnl_usdt:'3.25',last_known_estimated_net_pnl_as_of:iso(now-300000)}}]}};
 r=model(staleLive,{},now);assert.equal(r.open,3.25);assert.equal(r.openStale,true);assert.equal(r.positions,1);assert.equal(r.stale,true);
 const staleHistory={...staleLive,completed_trades:{availability:'STALE',as_of:iso(now-5*60000),count_24h:1,wins_24h:1,
-  net_pnl_24h:'7.5',execution_fees_24h:'0.2',items:[trade('retained-live',6*60000,8,7.5)]},
+  net_pnl_24h:'7.5',execution_fees_24h:'0.2',performance:{as_of:iso(now-5*60000),expires_at:iso(now+60000),
+    statistics:{availability:'STALE',count_24h:1,wins_24h:1,net_pnl_24h:'7.5'},
+    fees:{availability:'STALE',execution_fees_24h:'0.2'}},items:[trade('retained-live',6*60000,8,7.5)]},
   open_positions:{availability:'STALE',inventory_availability:'AVAILABLE',verified_inventory:true,expires_at:iso(now+10000),items:[
     {...staleLive.open_positions.items[0],availability:'AVAILABLE',financials:{estimated_net_pnl_usdt:'2',estimated_net_pnl_as_of:iso(now-1000)}},
     {...staleLive.open_positions.items[0],id:'live-2',symbol:'ETHUSDT',availability:'STALE',financials:{estimated_net_pnl_usdt:null,
@@ -40,6 +42,27 @@ r=model(staleHistory,{},now);assert.equal(r.net,7.5,'verified historical totals 
 assert.equal(r.availability,'STALE');assert.equal(r.open,5);assert.equal(r.openStale,true);
 assert.equal(r.asOf,staleHistory.completed_trades.as_of,'history display preserves its independent source timestamp');
 assert.equal(r.openAsOf,now-2000,'partial position totals use the oldest contributing valuation timestamp');
+const compactedLive=structuredClone(staleHistory);
+compactedLive.completed_trades.availability='PARTIAL';
+compactedLive.completed_trades.items=[];
+compactedLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
+compactedLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:'0.8'};
+r=model(compactedLive,{},now);
+assert.equal(r.availability,'PARTIAL','display history remains independently marked partial');
+assert.equal(r.complete,false,'aggregate completeness does not claim the truncated display list is complete');
+assert.equal(r.statisticsComplete,true);
+assert.equal(r.count,7);assert.equal(r.wins,4);assert.equal(r.net,12.5);assert.equal(r.fees,.8);
+compactedLive.completed_trades.performance.fees={availability:'UNAVAILABLE',execution_fees_24h:null};
+r=model(compactedLive,{},now);
+assert.equal(r.net,12.5);assert.equal(r.count,7);assert.equal(r.fees,null,'fee failure does not invalidate aggregate trade statistics');
+compactedLive.completed_trades.performance.statistics={availability:'UNAVAILABLE',count_24h:null,wins_24h:null,net_pnl_24h:null};
+compactedLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:'0.8'};
+r=model(compactedLive,{},now);
+assert.equal(r.net,null);assert.equal(r.count,null);assert.equal(r.fees,.8,'statistics failure does not invalidate verified fees');
+compactedLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
+compactedLive.completed_trades.performance.expires_at=iso(now-1000);
+r=model(compactedLive,{},now);
+assert.equal(r.net,12.5);assert.equal(r.statsAvailability,'STALE','expired aggregate remains explicitly stale');
 const retainedHistory=structuredClone(staleHistory);retainedHistory.completed_trades.availability='AVAILABLE';
 r=model(retainedHistory,{display:'RETAINED'},now);assert.equal(r.net,7.5,'a failed refresh retains the last verified history totals');
 assert.equal(r.availability,'STALE','retained history is never presented as current');
@@ -60,6 +83,16 @@ assert.equal(nodes.get('performance-win-rate-note').textContent,'1 wins / 1 clos
 window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:staleHistory}});
 assert.equal(nodes.get('performance-net').textContent,'+7.50 USDT');
 assert.match(nodes.get('home-closed-trades-state').textContent,/History STALE · Last verified ledger statistics as of/);
+window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:compactedLive}});
+assert.equal(nodes.get('performance-net').textContent,'Unavailable','unavailable aggregate remains unavailable');
+compactedLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
+compactedLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:'0.8'};
+window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:compactedLive}});
+assert.equal(nodes.get('performance-net').textContent,'+12.50 USDT');
+assert.equal(nodes.get('performance-closed').textContent,'7');
+assert.equal(nodes.get('performance-win-rate').textContent,'57.1%');
+assert.equal(nodes.get('performance-fees').textContent,'0.80 USDT');
+assert.match(nodes.get('home-closed-trades-state').textContent,/History PARTIAL · Display rows incomplete/);
 const mixed=fixture();
 mixed.completed_trades.items.push(trade('flat',500,2,0),{...trade('fee-loss',100,1,-1),side:'SHORT'});
 mixed.wallet.realized_pnl=28;
