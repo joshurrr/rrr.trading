@@ -97,6 +97,19 @@ assert.equal(nodes.get('performance-closed').textContent,'7');
 assert.equal(nodes.get('performance-win-rate').textContent,'57.1%');
 assert.equal(nodes.get('performance-fees').textContent,'0.80 USDT');
 assert.match(nodes.get('home-closed-trades-state').textContent,/History PARTIAL · Display rows incomplete/);
+// Production /v4/live shape: history display is PARTIAL while its independently
+// published aggregate statistics and execution fees are complete.
+const productionLive=structuredClone(compactedLive);
+productionLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:25,wins_24h:7,net_pnl_24h:-1.22902458};
+productionLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:0.69887525};
+r=model(productionLive,{},now);
+assert.equal(r.availability,'PARTIAL');assert.equal(r.net,-1.22902458);assert.equal(r.count,25);assert.equal(r.wins,7);assert.equal(r.fees,0.69887525);
+window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:productionLive}});
+assert.equal(nodes.get('performance-net').textContent,'-1.23 USDT');
+assert.equal(nodes.get('performance-closed').textContent,'25');
+assert.equal(nodes.get('performance-win-rate').textContent,'28.0%');
+assert.equal(nodes.get('performance-fees').textContent,'0.70 USDT');
+assert.match(nodes.get('performance-win-rate-note').textContent,/7 wins \/ 25 closed trades/);
 const mixed=fixture();
 mixed.completed_trades.items.push(trade('flat',500,2,0),{...trade('fee-loss',100,1,-1),side:'SHORT'});
 mixed.wallet.realized_pnl=28;
