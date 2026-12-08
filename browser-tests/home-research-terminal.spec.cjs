@@ -200,17 +200,34 @@ test('research status sits below the heading and the activity viewport fills the
   expect(reducedMotionDotAnimation).toBe('none');
 });
 
-test('terminal translates Bybit price coverage into a price pulse', async ({ page }) => {
+test('terminal filters routine Bybit price coverage pulses', async ({ page }) => {
   const partial = 'Bybit WebSocket supplied fresh prices for 1/3 open positions.';
   await setup(page, 3, () => activity({ events: [
     { at: iso(-2000), category: 'MARKET', message: partial },
     { at: iso(-3000), category: 'STATUS', message: 'Bybit WebSocket supplied fresh quotes for 0/1 open positions.' },
   ] }));
   const terminal = page.locator('#home-research-terminal');
-  const pulse = terminal.getByText('Price pulse · Bybit’s live feed had fresh prices for 1 of 3 open positions.');
-  await expect(pulse).toBeVisible();
-  await expect(pulse).toHaveAttribute('title', partial);
-  await expect(terminal.getByText('Price pulse · Bybit’s live feed had fresh prices for 0 of 1 open position.')).toBeVisible();
+  await expect(terminal.getByText(/Bybit WebSocket supplied fresh/)).toHaveCount(0);
+});
+
+test('terminal status follows research phase and retains protection warnings in history', async ({ page }) => {
+  await page.clock.install();
+  let phase='RESEARCHING', note='Research window in progress.';
+  const warning = {at:iso(-1000),category:'STATUS',message:'Position protection reported partial coverage.'};
+  const {errors} = await setup(page, 0, () => activity({phase,note,
+    components:{worker:{label:'Trading worker',state:'CURRENT',expires_at:iso(60000)},
+      protection:{label:'Position protection',state:'DEGRADED',note:'Position protection degraded.',expires_at:iso(60000)}},
+    events:[warning]}));
+  const terminal=page.locator('#home-research-terminal');
+  await expect(terminal.getByRole('status')).toHaveText('LIVE');
+  await expect(terminal.locator('.home-terminal-note')).toHaveText('Research window in progress.');
+  await expect(terminal.locator('li')).toContainText('Position protection reported partial coverage.');
+  await expect(terminal.locator('li')).not.toContainText('Protection worker completed');
+  phase='DEGRADED'; note='Trading worker reported failed live checks.';
+  await page.clock.fastForward(15001);
+  await expect(terminal.getByRole('status')).toHaveText('DEGRADED');
+  await expect(terminal.locator('.home-terminal-note')).toHaveText(note);
+  expect(errors).toEqual([]);
 });
 
 test('terminal shows observed market context when entry research is empty', async ({ page }) => {
@@ -283,13 +300,13 @@ test('terminal types a batch progressively, follows new lines and preserves the 
   await expect(viewport).toHaveClass(/is-scrolling/);
   const previousReadingPosition = await readingPosition();
   const newLine = { at: iso(-30000), category: 'POSITION', message: 'ETHUSDT: AI position review recorded HOLD.' };
-  reply = activity({ phase: 'DEGRADED', components: {
+  reply = activity({ phase: 'RESEARCHING', note:'Research window in progress.', components: {
     websocket: { label: 'Bybit WebSocket', state: 'DEGRADED', expires_at: iso(60000) },
     positions: { label: 'Position monitoring', state: 'CURRENT', expires_at: iso(60000) },
   }, events: [...batch, newLine] });
   await page.clock.fastForward(15001);
-  await expect(status).toHaveText('DEGRADED');
-  await expect(terminal.locator('.home-terminal-note')).toHaveText('Bybit WebSocket degraded.');
+  await expect(status).toHaveText('LIVE');
+  await expect(terminal.locator('.home-terminal-note')).toHaveText('Research window in progress.');
   await expect(terminal.locator('.home-terminal-cursor')).toBeVisible();
   await expect(entries.first()).toContainText('ETHUSDT');
   expect(await readingPosition()).toEqual(previousReadingPosition);

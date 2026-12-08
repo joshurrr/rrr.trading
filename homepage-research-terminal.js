@@ -54,10 +54,7 @@
     const exhausted = !failed && telemetry?.creditBalanceExhausted === true;
     creditBanner.hidden = !exhausted;
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
-    const researchComponents = telemetry?.components.filter(row =>
-      row.label === 'Trading worker' || row.label === 'Market breadth') ?? [];
-    const current = !failed && researchComponents.some(row =>
-      ['CURRENT', 'DEGRADED'].includes(row.state) && now < row.expiresAt);
+    const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
     let label = 'CONNECTING';
     let message = 'Connecting to research telemetry.';
     let phase = '';
@@ -66,12 +63,10 @@
       message = failed ? 'Research feed unavailable. Retrying.' : 'Waiting for worker observations.';
       if (history.size) message += ' Showing last recorded events.';
     } else if (telemetry) {
-      const issues = telemetry.components.filter(row => row.state === 'DEGRADED' || now >= row.expiresAt);
-      const researchIssues = issues.filter(row => row.label === 'Trading worker' || row.label === 'Market breadth');
       let delay = Math.min(telemetry.expiresAt - now,
         ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
       if (current) {
-        phase = exhausted || researchIssues.length ? 'DEGRADED' : telemetry.phase;
+        phase = telemetry.phase;
         label = ['DEGRADED', 'DISABLED'].includes(phase) ? phase : 'LIVE';
         message = telemetry.note;
         const remaining = telemetry.nextAssessmentAt - now;
@@ -83,7 +78,7 @@
         }
       } else {
         label = 'STALE';
-        message = issues.length ? issues.map(row => row.label).join(', ') + ' stale.' : 'Research telemetry is stale.';
+        message = telemetry.note || 'Research telemetry is stale.';
         if (history.size) message += ' Showing last recorded events.';
       }
       if (current && active()) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
