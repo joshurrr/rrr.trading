@@ -46,7 +46,7 @@
   let telemetry = null;
   let failed = false;
   let retryDelay = defaultPollInterval;
-  let pollTimer, statusTimer, renderTimer, scrollbarTimer, request;
+  let pollTimer, statusTimer, scrollbarTimer, request;
   let following = true;
 
   function renderStatus() {
@@ -67,7 +67,7 @@
         ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
       if (current) {
         phase = telemetry.phase;
-        label = ['DEGRADED', 'DISABLED'].includes(phase) ? phase : 'LIVE';
+        label = exhausted || phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
         message = telemetry.note;
         const remaining = telemetry.nextAssessmentAt - now;
         if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
@@ -169,19 +169,15 @@
   }
 
   function drain() {
-    if (!active() || renderTimer || !pending.size) return;
+    if (!active() || !pending.size) return;
     if (reducedMotion.matches) {
       paint(pending);
       pending.clear();
       return;
     }
-    const key = pending.values().next().value;
-    pending.delete(key);
-    paint(new Set([key]), true);
-    renderTimer = setTimeout(() => {
-      renderTimer = null;
-      drain();
-    }, 280);
+    const batch = pending;
+    pending = new Set();
+    paint(batch, true);
   }
 
   function recordEvents(rows, servedAt, animate, persist = true) {
@@ -281,8 +277,6 @@
 
   function sync() {
     clearTimeout(pollTimer);
-    clearTimeout(renderTimer);
-    renderTimer = null;
     if (active()) {
       if (following) viewport.scrollTop = 0;
       renderStatus();

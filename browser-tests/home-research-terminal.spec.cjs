@@ -241,7 +241,7 @@ test('terminal shows observed market context when entry research is empty', asyn
   await expect(terminal.locator('li')).toHaveCount(1);
 });
 
-test('terminal types a batch progressively, follows new lines and preserves the reading position', async ({ page }) => {
+test('terminal animates new batches, follows new lines and preserves the reading position', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {
     window.researchAnimations = 0;
@@ -283,8 +283,6 @@ test('terminal types a batch progressively, follows new lines and preserves the 
     events: [...batch, batch[0]] });
   await page.clock.fastForward(5001);
   await expect(terminal.locator('.home-terminal-progress')).toBeVisible();
-  expect(await entries.count()).toBeLessThan(22);
-  await page.clock.runFor(700);
   await expect(entries).toHaveCount(22);
   await expect(entries.nth(0)).toContainText('fixture 20');
   await expect(entries.nth(1)).toContainText('fixture 19');
