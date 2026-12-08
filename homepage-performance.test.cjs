@@ -59,6 +59,10 @@ compactedLive.completed_trades.performance.statistics={availability:'UNAVAILABLE
 compactedLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:'0.8'};
 r=model(compactedLive,{},now);
 assert.equal(r.net,null);assert.equal(r.count,null);assert.equal(r.fees,.8,'statistics failure does not invalidate verified fees');
+const unavailableAggregateLive=structuredClone(compactedLive);
+unavailableAggregateLive.completed_trades.performance.statistics={availability:'UNAVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
+r=model(unavailableAggregateLive,{},now);
+assert.equal(r.net,null);assert.equal(r.count,null);assert.equal(r.wins,null,'retained numbers do not override explicit UNAVAILABLE status');
 compactedLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
 compactedLive.completed_trades.performance.expires_at=iso(now-1000);
 r=model(compactedLive,{},now);
@@ -83,7 +87,7 @@ assert.equal(nodes.get('performance-win-rate-note').textContent,'1 wins / 1 clos
 window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:staleHistory}});
 assert.equal(nodes.get('performance-net').textContent,'+7.50 USDT');
 assert.match(nodes.get('home-closed-trades-state').textContent,/History STALE · Last verified ledger statistics as of/);
-window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:compactedLive}});
+window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:unavailableAggregateLive}});
 assert.equal(nodes.get('performance-net').textContent,'Unavailable','unavailable aggregate remains unavailable');
 compactedLive.completed_trades.performance.statistics={availability:'AVAILABLE',count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
 compactedLive.completed_trades.performance.fees={availability:'AVAILABLE',execution_fees_24h:'0.8'};

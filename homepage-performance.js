@@ -101,7 +101,8 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
     const winRate=$('performance-win-rate');
     winRate.textContent=rate===null?'—':rate.toFixed(1)+'%';
     winRate.dataset.tone=rate===null?'neutral':rate>=50?'up':'down';
-    $('performance-win-rate-note').textContent=result.live&&result.statisticsComplete?(result.statsAvailability==='STALE'?'STALE · Last verified aggregate · ':'')+result.wins+' wins / '+result.count+' closed trades':result.availability+' · History not complete/current';
+    const winRateAvailable=result.live?result.statisticsComplete:result.complete;
+    $('performance-win-rate-note').textContent=winRateAvailable?(result.live&&result.statsAvailability==='STALE'?'STALE · Last verified aggregate · ':'')+result.wins+' wins / '+result.count+' closed trades':result.availability+' · History not complete/current';
     $('home-performance-time').textContent='Snapshot · '+(stamp(result.served_at)===null?'unavailable':new Date(result.served_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST');
     if(retained)$('home-performance-time').textContent+=' · Refresh failed · Showing last received data';
     if(result.live&&result.stale&&stamp(result.asOf)!==null)$('home-performance-time').textContent+=' · Stale Bybit data as of '+new Date(result.asOf).toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';

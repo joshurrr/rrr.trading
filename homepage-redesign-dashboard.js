@@ -332,7 +332,9 @@
       add(symbol,saved?'$'+fmt(Math.round(num(saved.price)),0):'Unavailable',saved?pct(saved.change_24h_pct)+' · 24h · Source: '+date(saved.source_at)+' · Expires: '+date(saved.expires_at):'—',saved?stale?'STALE':'CURRENT':'UNAVAILABLE',saved?.source_at);
       const move=saved?num(saved.change_24h_pct):null;
       Object.assign(rows[rows.length-1],{note:move===null?'Change unavailable':(stale?'STALE · ':'')+(move>0?'\u25b2 ':move<0?'\u25bc ':'')+pct(move)+' · 24h',tone:move>0?'positive':move<0?'negative':'neutral',change24h:move});
-      rows[rows.length-1].history=saved&&!stale?sparklinePoints(data.market_price_history?.[symbol+'USDT'],symbol,now):null;
+      // The historical candle series has its own Bybit source and freshness;
+      // a stale/missing ticker must not hide an independently current chart.
+      rows[rows.length-1].history=sparklinePoints(data?.market_price_history?.[symbol+'USDT'],symbol,now);
     }
     const breadth=overview.breadth,b=breadth?.values||{},bs=viewState(breadth,now),up=num(b.rising_24h_pct),down=num(b.falling_24h_pct);
     const breadthOK=bs!=='UNAVAILABLE'&&['AVAILABLE','PARTIAL'].includes(breadth?.health)&&up!==null&&down!==null&&up>=0&&down>=0&&up+down<=100&&Number.isInteger(b.assets_included)&&b.assets_included>0;

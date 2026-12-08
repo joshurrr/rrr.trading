@@ -8,6 +8,7 @@ class Element {
   children = [];
   dataset = {};
   attrs = {};
+  style = {setProperty(key, value) { this[key] = value; }};
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(key, value) { this.attrs[key] = value; }
@@ -39,7 +40,7 @@ const series = {
   source_at: new Date(end * 1000).toISOString(), expires_at: expires
 };
 const data = {
-  version: 'paper-read-api-v1', mode: 'paper', served_at: at,
+  version: 'live-read-api-v1', mode: 'bybit_live', served_at: at,
   market_prices: {ETHUSDT: {
     symbol: 'ETHUSDT', source: 'bybit', availability: 'AVAILABLE', price: 1961.79, change_24h_pct: -1.25,
     source_at: at, observed_at: at, expires_at: expires
@@ -73,3 +74,9 @@ update(series, 'RETAINED');
 assert.equal(chart.hidden, false);
 assert.equal(eth.dataset.state, 'CURRENT');
 assert.match(nodes.get('home-market-updated').textContent,/Refresh failed/);
+listeners['rrr-v4-home-position-snapshot']({detail:{data:{
+  version:'live-read-api-v1',mode:'bybit_live',served_at:at,
+  market_price_history:{ETHUSDT:series}
+},diagnostics:{display:'CURRENT'}}});
+assert.equal(eth.dataset.state,'STALE');
+assert.equal(chart.hidden,false,'fresh historical candles remain visible when the separate quote is absent');
