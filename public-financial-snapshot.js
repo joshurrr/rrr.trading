@@ -87,20 +87,30 @@
       const wallet={availability:'UNAVAILABLE',as_of:data.wallet?.as_of,revision:data.wallet?.revision};
       return {data:{...data,wallet,open_positions:positions,completed_trades:trades},
         sections:{wallet:state('UNAVAILABLE','private_account_balances'),open_positions:state(positions.availability),
-          completed_trades:state(trades.availability)},served,source:stamp(wallet.as_of),
-        revision:Number.isInteger(wallet.revision)?wallet.revision:null};
+          completed_trades:state(trades.availability)},served,source:null,revision:null};
     }
     if(data?.version!=='paper-read-api-v1'||data?.mode!=='paper')return {fatal:'invalid_paper_contract'};
     if(served===null)return {fatal:'snapshot_time_invalid'};
     const wallet=walletView(data.wallet,served),positions=positionsView(data.open_positions,served),trades=tradesView(data.completed_trades,served,wallet.data);
     return {data:{...data,wallet:wallet.data,open_positions:positions.data,completed_trades:trades.data},sections:{wallet:wallet.state,open_positions:positions.state,completed_trades:trades.state},served,source:stamp(wallet.data.as_of),revision:Number.isInteger(wallet.data.revision)?wallet.data.revision:null};
   }  class Cache {
-    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;}
+    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;this.liveInventoryAt=null;}
     accept(data,diagnostics={}) {
       const now=this.clock(),result=validate(data),previous=this.highWater;
       if(result.fatal){this.fail({state:'VALIDATION_FAILED',reason:result.fatal,...diagnostics,response_snapshot_timestamp:data?.served_at||null,response_generation:data?.wallet?.revision??null,response_correlation_id:data?.snapshot?.request_id||diagnostics.correlation_id||null});return false;}
+      // Live inventory, trade statistics and fees have independent source clocks.
+      // The private wallet placeholder's revision must not reject the whole response.
       const older=previous&&(result.served<=previous.served||result.source!==null&&previous.source!==null&&result.source<previous.source||result.revision!==null&&previous.revision!==null&&result.revision<previous.revision);
       if(older){this.fail({state:'VALIDATION_FAILED',reason:'older_snapshot',...diagnostics,response_snapshot_timestamp:data?.served_at||null,response_generation:data?.wallet?.revision??null,response_correlation_id:data?.snapshot?.request_id||diagnostics.correlation_id||null});return false;}
+      if(result.data.mode==='bybit_live'){
+        const inventory=result.data.open_positions,at=stamp(inventory.as_of);
+        if(at!==null&&this.liveInventoryAt!==null&&at<this.liveInventoryAt){
+          result.data.open_positions={availability:'UNAVAILABLE',items:[]};
+          result.sections.open_positions=state('UNAVAILABLE','older_live_inventory');
+        }else if(at!==null&&inventory.verified_inventory===true){
+          this.liveInventoryAt=at;
+        }
+      }
       // Review history can advance independently of the account revision. Keep
       // a newer recorded decision for the SAME position through partial reads.
       for(const row of result.data.open_positions.items){

@@ -17,13 +17,17 @@
       const statsKnown=['AVAILABLE','STALE'].includes(aggregate?.availability)&&Number.isInteger(count)&&count>=0&&
         Number.isInteger(wins)&&wins>=0&&wins<=count&&number(aggregate?.net_pnl_24h)!==null;
       const feesKnown=['AVAILABLE','STALE'].includes(feeMetric?.availability)&&number(feeMetric?.execution_fees_24h)!==null&&number(feeMetric.execution_fees_24h)>=0;
-      const metricExpired=stamp(history?.performance?.expires_at)!==null&&stamp(history.performance.expires_at)<=now;
-      const metricStale=diagnostics.display==='RETAINED'||!fresh||metricExpired;
-      const statsAvailability=statsKnown?(aggregate.availability==='STALE'||metricStale?'STALE':'AVAILABLE'):'UNAVAILABLE';
-      const feesAvailability=feesKnown?(feeMetric.availability==='STALE'||metricStale?'STALE':'AVAILABLE'):'UNAVAILABLE';
+      const metricStale=metric=>{
+        const expires=stamp(metric?.expires_at??history?.performance?.expires_at);
+        return !fresh||metric?.availability==='STALE'||(expires!==null&&expires<=now);
+      };
+      const statsAvailability=statsKnown?(metricStale(aggregate)?'STALE':'AVAILABLE'):'UNAVAILABLE';
+      const feesAvailability=feesKnown?(metricStale(feeMetric)?'STALE':'AVAILABLE'):'UNAVAILABLE';
       const statisticsComplete=statsKnown;
-      const complete=statsKnown&&['AVAILABLE','STALE'].includes(history?.availability);
-      const historyAvailability=diagnostics.display==='RETAINED'||!fresh?'STALE':history?.availability||'UNAVAILABLE';
+      const complete=['AVAILABLE','STALE'].includes(history?.availability)&&history?.truncated!==true;
+      const historyExpiry=stamp(history?.expires_at);
+      const historyAvailability=history?.availability&&history.availability!=='UNAVAILABLE'&&
+        (!fresh||(historyExpiry!==null&&historyExpiry<=now))?'STALE':history?.availability||'UNAVAILABLE';
       const asOf=stamp(history?.as_of)??now;
       const trades=(history?.items||[]).filter(row=>stamp(row.closed_at)>asOf-86400000&&
         stamp(row.closed_at)<=asOf&&stamp(row.entered_at)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0);
@@ -35,7 +39,8 @@
 return {live:true,trades,complete,availability:historyAvailability,stale:!available,
         served_at:data.served_at,asOf:history?.as_of||source?.as_of,count:statisticsComplete?count:null,wins:statisticsComplete?wins:null,
         net:statisticsComplete?number(aggregate.net_pnl_24h):null,open,fees:feesKnown?number(feeMetric.execution_fees_24h):null,
-        statsAvailability,feesAvailability,
+        statsAvailability,feesAvailability,statsAsOf:aggregate?.as_of??history?.performance?.as_of??history?.as_of,
+        feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
         statisticsComplete,
         openStale:staleNet,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
@@ -91,12 +96,14 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
       'Standalone paper '+result.sources.STANDALONE_PAPER+' · Paired paper '+result.sources.PAIRED_PAPER+' · Bybit live mirrors '+result.sources.MANUAL_BYBIT_MIRROR;
 const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
+    const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
+    const staleAggregate='STALE · Last verified aggregate as of '+asOfNote(result.statsAsOf);
     $('performance-net-note').textContent=result.net===null?historyNote:
-      result.live&&result.statsAvailability==='STALE'?'STALE · Last verified aggregate as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Net after recorded fees';
+      result.live&&result.statsAvailability==='STALE'?staleAggregate:'Net after recorded fees';
     $('performance-closed-note').textContent=result.live&&result.statisticsComplete?
-      (result.statsAvailability==='STALE'?'STALE · Last verified aggregate':'Completed trades in the last 24h'):historyNote;
+      (result.statsAvailability==='STALE'?staleAggregate:'Completed trades in the last 24h'):historyNote;
     $('performance-open-note').textContent=result.open===null?'Net valuation unavailable':result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
-    $('performance-fees-note').textContent=result.fees===null?'Complete recorded fee evidence unavailable':result.live&&result.feesAvailability==='STALE'?'STALE · Last verified execution fees':'Recorded entry / exit execution fees';
+    $('performance-fees-note').textContent=result.fees===null?'Complete recorded fee evidence unavailable':result.live&&result.feesAvailability==='STALE'?'STALE · Last verified execution fees as of '+asOfNote(result.feesAsOf):'Recorded entry / exit execution fees';
     const rate=result.count>0?100*result.wins/result.count:null;
     const winRate=$('performance-win-rate');
     winRate.textContent=rate===null?'—':rate.toFixed(1)+'%';

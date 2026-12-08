@@ -77,7 +77,15 @@ const liveCache=new Cache(()=>now),liveFixture={version:'live-read-api-v1',mode:
       symbol:'BTCUSDT',side:'LONG',quantity:'2',entry_price:'100',entered_at:null,availability:'AVAILABLE',
       current_mark:'101',unrealized_pnl:'2',mark_observed_at:iso(now),mark_expires_at:iso(now+30000),
       financials:{estimated_net_pnl_usdt:'1.25',estimated_net_pnl_as_of:iso(now)}}]}};
-assert(liveCache.accept(liveFixture));now+=MAX_AGE_MS;
+liveFixture.wallet={availability:'UNAVAILABLE',as_of:iso(now),revision:10};
+assert(liveCache.accept(liveFixture));
+now+=1000;
+assert(liveCache.accept({...liveFixture,served_at:iso(now),
+  wallet:{availability:'UNAVAILABLE',as_of:iso(now-2000),revision:9},
+  completed_trades:{availability:'PARTIAL',items:[],performance:{statistics:{availability:'AVAILABLE',count_24h:25}}}}),
+  'a live position revision fallback must not reject newer performance evidence');
+assert.equal(liveCache.display().data.completed_trades.performance.statistics.count_24h,25);
+now+=MAX_AGE_MS;
 const staleLive=liveCache.display();assert.equal(staleLive.data.open_positions.availability,'STALE');
 assert.equal(staleLive.data.open_positions.verified_inventory,true,'staleness does not erase exchange verification provenance');
 assert.equal(staleLive.data.open_positions.items[0].financials.estimated_net_pnl_usdt,null);
