@@ -265,7 +265,9 @@
       quote={symbol,availability:'RETRIEVAL FAILED'};
     }
     if(quote.availability==='AVAILABLE')refreshedQuotes.set(symbol,quote);
-    if(selected!==asset||activeQuote!==refresh)return;
+    if(selected?.identity?.exchange!==asset.identity.exchange||
+      selected?.identity?.instrument_id!==symbol||
+      selected?.identity?.instrument_type!==asset.identity.instrument_type||activeQuote!==refresh)return;
     activeQuote={symbol,quote,retryAt:Date.now()+30000};
     updateQuoteDisplay(savedQuote(symbol));
     maintainQuote();
@@ -365,7 +367,7 @@
     paintResearchMemory(memorySection,memory);
     body.append(memorySection);
     const canonical=node('details',undefined,'aa-evidence');canonical.append(node('summary','Canonical backend observations'),node('pre',JSON.stringify(data?.canonical_observations||{status:'UNAVAILABLE'},null,2),'aa-technical-json'));body.append(canonical);
-    let p, candleRows=null, candleFrame=null, chartWidth=0, chartHeight=0;
+    let p, inventoryAsOf=0, candleRows=null, candleFrame=null, chartWidth=0, chartHeight=0;
     const timeframeLabel = frame => ({'15':'15m','60':'1h','240':'4h'})[frame] || frame;
     const paintChart = () => {
       chartWidth=chart.clientWidth;chartHeight=chart.clientHeight;
@@ -375,28 +377,78 @@
       if(candleRows&&candleFrame===chartFrame&&(chartWidth!==chart.clientWidth||chartHeight!==chart.clientHeight))paintChart();
     });
     chartObserver.observe(chart);
-    const loadCandles=async()=>{const current=version,frame=chartFrame,label=timeframeLabel(frame);try{const url=API+'asset-candles/'+encodeURIComponent(symbol)+'?interval='+encodeURIComponent(frame),response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('candles');const saved=await response.json();if(saved.version!=='asset-candles-read-v1'||saved.state!=='CURRENT'||saved.identity?.instrument_id!==symbol||saved.timeframe!==label||!Array.isArray(saved.candles))throw Error('candles');if(current!==overviewVersion||selected!==a||frame!==chartFrame)return;candleRows=saved.candles;candleFrame=frame;paintChart();}catch{if(current===overviewVersion&&selected===a&&frame===chartFrame){candleRows=null;drawCandles(chart,[],p,label);}}};
+    const isCurrentOverview=()=>version===overviewVersion&&panel.isConnected&&!panel.hidden&&activeTab===0&&
+      selected?.identity?.exchange===a.identity.exchange&&selected?.identity?.instrument_id===symbol&&
+      selected?.identity?.instrument_type===a.identity.instrument_type;
+    const loadCandles=async()=>{const current=version,frame=chartFrame,label=timeframeLabel(frame);try{const url=API+'asset-candles/'+encodeURIComponent(symbol)+'?interval='+encodeURIComponent(frame),response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('candles');const saved=await response.json();if(saved.version!=='asset-candles-read-v1'||saved.state!=='CURRENT'||saved.identity?.instrument_id!==symbol||saved.timeframe!==label||!Array.isArray(saved.candles))throw Error('candles');if(!isCurrentOverview()||current!==overviewVersion||frame!==chartFrame)return;candleRows=saved.candles;candleFrame=frame;paintChart();}catch{if(isCurrentOverview()&&current===overviewVersion&&frame===chartFrame){candleRows=null;drawCandles(chart,[],p,label);}}};
     async function loadPosition(){
-    let ledger=null;try{const r=await fetch(API+'live',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const d=await r.json();if(d.version!=='live-read-api-v1'||d.mode!=='bybit_live'||d.open_positions?.availability!=='AVAILABLE'||!Array.isArray(d.open_positions?.items))throw Error();ledger=d.open_positions;}catch{}
-    if(version!==overviewVersion||selected!==a)return;
-    const matches=ledger?.items.filter(p=>p.exchange===a.identity.exchange&&p.symbol===symbol
-      &&(!p.identity||['exchange','instrument_id','instrument_type'].every(k=>p.identity[k]===a.identity[k]))
-      &&(!p.instrument_type||p.instrument_type===a.identity.instrument_type))||[];
-    p=matches[0];const financials=p?.financials||{},protection=p?.protection||{},activeStop=protection.active_stop??protection.original_stop;
-    if(!ledger)pos.textContent='POSITION DATA UNAVAILABLE';
-    if(ledger){if(!p)pos.textContent='NO OPEN POSITION';else{const fresh=p.availability==='AVAILABLE'&&(!p.mark_expires_at||Date.now()<Date.parse(p.mark_expires_at)), numeric=(v)=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null,opened=Date.parse(p.entered_at),elapsed=Number.isFinite(opened)?Math.max(0,Date.now()-opened):null,duration=elapsed===null?'Unavailable':`${Math.floor(elapsed/3600000)}h ${Math.floor(elapsed%3600000/60000)}m`,pnl=fresh?(numeric(financials.estimated_net_pnl_usdt)??numeric(p.unrealized_pnl)):null;positionSummary.append(node('strong','Open position'),node('span',p.side,'aa-position-side '+tone(p.side)));
-      if(numeric(p.leverage)!==null)positionSummary.append(node('span',p.leverage+'\u00d7 leverage'));
-      if(numeric(p.entry_price)!==null)positionSummary.append(node('span','Entry '+fmtPrice(numeric(p.entry_price))+' USDT'));
-      positionSummary.append(node('span',pnl===null?'Unrealised P/L unavailable':'Unrealised P/L '+fmtMoney(pnl),valueTone(pnl)));
-      positionSummary.hidden=false;
-      const dynamicEvidence=p.dynamic_take_profit,targetState=object(p.dynamic_take_profit_state),
-        dynamicTarget=numeric(targetState.target??(dynamicEvidence&&typeof dynamicEvidence==='object'?(dynamicEvidence.target??dynamicEvidence.price):dynamicEvidence));
-      const targetStatus=targetState.state==='EXCHANGE_CONFIRMED_TARGET'&&dynamicTarget!==null?`${fmtPrice(dynamicTarget)} USDT · Bybit confirmed`
-        :targetState.state==='PENDING_EXCHANGE_CONFIRMATION'?'Pending Bybit confirmation'
-        :targetState.state==='DISABLED'?'Dynamic take profit disabled'
-        :targetState.state==='ENABLED_NOT_ARMED'?'Enabled · no exchange target armed'
-        :'Dynamic take-profit state unavailable';
-      pos.className='aa-position-card';pos.replaceChildren(node('h4',`OPEN ${p.side} · ${numeric(p.leverage)!==null?p.leverage+'×':'Leverage unavailable'}`),pairs([['Size',numeric(financials.position_notional_usdt)===null?'Unavailable':fmtMoney(numeric(financials.position_notional_usdt))],['Entry',numeric(p.entry_price)===null?'Unavailable':fmtPrice(numeric(p.entry_price))+' USDT'],['Mark price',fresh&&numeric(p.current_mark)!==null?fmtPrice(numeric(p.current_mark))+' USDT':'STALE / unavailable'],['Mark observed',time(p.mark_observed_at)],['Position origin',p.entry_authority||'UNAVAILABLE'],['Stop loss',numeric(activeStop)===null?'Unavailable':fmtPrice(numeric(activeStop))+' USDT'],['Take profit',targetStatus],['Unrealised P/L',pnl===null?'Unavailable':fmtMoney(pnl)],['ROI',fresh&&numeric(financials.estimated_net_return_pct)!==null?numeric(financials.estimated_net_return_pct).toFixed(2)+'%':fresh&&numeric(financials.margin_used_usdt)>0&&numeric(p.unrealized_pnl)!==null?(numeric(p.unrealized_pnl)/numeric(financials.margin_used_usdt)*100).toFixed(2)+'%':'Unavailable'],['Duration',duration]], 'aa-fields'));}}
+      let inventory=null;
+      try {
+        const response=await fetch(API+'live',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+        if(!response.ok)throw Error('live_inventory_unavailable');
+        const snapshot=await response.json(),source=snapshot?.open_positions;
+        const observed=Date.parse(source?.as_of),expires=Date.parse(source?.expires_at);
+        if(snapshot.version!=='live-read-api-v1'||snapshot.mode!=='bybit_live'||source?.availability!=='AVAILABLE'||
+          source.inventory_availability!=='AVAILABLE'||source.verified_inventory!==true||!Array.isArray(source.items)||
+          !Number.isFinite(observed)||observed>Date.now()||!Number.isFinite(expires)||expires<=Date.now()||expires<=observed)
+          throw Error('live_inventory_not_verified');
+        inventory=source;
+      } catch {}
+      if(!isCurrentOverview())return;
+      if(inventory&&Date.parse(inventory.as_of)<inventoryAsOf)return;
+      if(inventory){
+        inventoryAsOf=Date.parse(inventory.as_of);
+        const matches=inventory.items.filter(row=>row.exchange===a.identity.exchange&&row.symbol===symbol&&
+          (!row.identity||['exchange','instrument_id','instrument_type'].every(k=>row.identity[k]===a.identity[k]))&&
+          (!row.instrument_type||row.instrument_type===a.identity.instrument_type));
+        p=matches[0]||null;
+        if(p)p={...p,inventory_as_of:inventory.as_of};
+        positionSummary.replaceChildren();
+        if(!p){pos.textContent='NO OPEN POSITION';pos.dataset.inventoryState='AVAILABLE';positionSummary.hidden=true;}
+        else {
+          const financials=p.financials||{},protection=p.protection||{},activeStop=protection.active_stop??protection.original_stop;
+          const markExpires=Date.parse(p.mark_expires_at),markObserved=Date.parse(p.mark_observed_at);
+          const fresh=p.availability==='AVAILABLE'&&Number.isFinite(markObserved)&&markObserved<=Date.now()&&
+            Number.isFinite(markExpires)&&markExpires>Date.now()&&markExpires>markObserved;
+          const numeric=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null;
+          const opened=Date.parse(p.entered_at),elapsed=Number.isFinite(opened)?Math.max(0,Date.now()-opened):null;
+          const duration=elapsed===null?'Unavailable':`${Math.floor(elapsed/3600000)}h ${Math.floor(elapsed%3600000/60000)}m`;
+          const pnl=fresh?(numeric(financials.estimated_net_pnl_usdt)??numeric(p.unrealized_pnl)):null;
+          positionSummary.append(node('strong','Open position'),node('span',p.side,'aa-position-side '+tone(p.side)));
+          if(numeric(p.leverage)!==null)positionSummary.append(node('span',p.leverage+'× leverage'));
+          if(numeric(p.entry_price)!==null)positionSummary.append(node('span','Entry '+fmtPrice(numeric(p.entry_price))+' USDT'));
+          positionSummary.append(node('span',pnl===null?'Unrealised P/L unavailable':'Unrealised P/L '+fmtMoney(pnl),valueTone(pnl)));
+          positionSummary.hidden=false;
+          const dynamic=p.dynamic_take_profit,targetState=object(p.dynamic_take_profit_state);
+          const target=numeric(targetState.target??(dynamic&&typeof dynamic==='object'?(dynamic.target??dynamic.price):dynamic));
+          const targetStatus=targetState.state==='EXCHANGE_CONFIRMED_TARGET'&&target!==null?`${fmtPrice(target)} USDT · Bybit confirmed`
+            :targetState.state==='PENDING_EXCHANGE_CONFIRMATION'?'Pending Bybit confirmation'
+            :targetState.state==='DISABLED'?'Dynamic take profit disabled'
+            :targetState.state==='ENABLED_NOT_ARMED'?'Enabled · no exchange target armed':'Dynamic take-profit state unavailable';
+          const roi=fresh&&numeric(financials.estimated_net_return_pct)!==null?numeric(financials.estimated_net_return_pct).toFixed(2)+'%'
+            :fresh&&numeric(financials.margin_used_usdt)>0&&numeric(p.unrealized_pnl)!==null?(numeric(p.unrealized_pnl)/numeric(financials.margin_used_usdt)*100).toFixed(2)+'%':'Unavailable';
+          pos.dataset.inventoryState='AVAILABLE';pos.className='aa-position-card';
+          pos.replaceChildren(node('h4',`OPEN ${p.side} · ${numeric(p.leverage)!==null?p.leverage+'×':'Leverage unavailable'}${fresh?'':' · STALE'}`),
+            pairs([['Size',numeric(financials.position_notional_usdt)===null?'Unavailable':fmtMoney(numeric(financials.position_notional_usdt))],
+              ['Entry',numeric(p.entry_price)===null?'Unavailable':fmtPrice(numeric(p.entry_price))+' USDT'],
+              ['Mark price',fresh&&numeric(p.current_mark)!==null?fmtPrice(numeric(p.current_mark))+' USDT':'STALE / unavailable'],
+              ['Mark observed',time(p.mark_observed_at)],['Position origin',p.entry_authority||'UNAVAILABLE'],
+              ['Stop loss',numeric(activeStop)===null?'Unavailable':fmtPrice(numeric(activeStop))+' USDT'],['Take profit',targetStatus],
+              ['Unrealised P/L',pnl===null?'Unavailable':fmtMoney(pnl)],['ROI',roi],['Duration',duration]],'aa-fields'));
+        }
+      } else {
+        pos.dataset.inventoryState='UNAVAILABLE';
+        if(p) {
+          pos.querySelector('h4')?.replaceChildren(document.createTextNode(
+            `OPEN ${p.side} · ${p.leverage||'Leverage unavailable'} · STALE`));
+          pos.querySelector('.aa-position-stale')?.remove();
+          pos.append(node('p','Position data unavailable · Last verified position retained as stale','aa-position-stale'));
+          positionSummary.replaceChildren(node('strong','Last verified position · STALE'),
+            node('span',p.side,'aa-position-side '+tone(p.side)),
+            node('span','Inventory observed '+time(p.inventory_as_of)));
+          positionSummary.hidden=false;
+        } else {pos.textContent='POSITION DATA UNAVAILABLE';positionSummary.hidden=true;}
+      }
     if(candleRows&&candleFrame===chartFrame)paintChart();
     }
     loadCandles();loadPosition();positionRefreshTimer=setInterval(loadPosition,30000);

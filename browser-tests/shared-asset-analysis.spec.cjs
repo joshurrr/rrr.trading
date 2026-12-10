@@ -8,7 +8,10 @@ test('all asset modals use the full browser viewport across homepage and Explore
   const rows = symbols.map((symbol, i) => ({ symbol: symbol + 'USDT', exchange: 'bybit', instrument_type: 'linear_perpetual', side: 'LONG', rank: i + 1, timeframe: '1h', momentum_support: 'FAVOURS', return_pct: 1, observed_at: now, expires_at: expires, state: 'CURRENT', provenance: { cycle_started_at: now } }));
   const shortlists = Object.fromEntries(['LONG', 'SHORT'].map(side => [side, { state: 'CURRENT', source_at: now, observed_at: now, expires_at: expires, purpose: 'RESEARCH_RANKING_ONLY', items: side === 'LONG' ? rows : [], provenance: { cycle_started_at: now } }]));
   const positions = rows.filter(row => row.symbol !== 'JCTUSDT').map(row => ({ id: row.symbol, symbol: row.symbol, exchange: 'bybit', side: 'SHORT', availability: 'AVAILABLE', quantity: '1', entry_price: row.symbol==='BTCUSDT'?'65100':'0.0101', current_mark: row.symbol==='BTCUSDT'?'65000':'0.01', unrealized_pnl: '2', leverage: '1', entered_at: now, mark_observed_at: now, mark_expires_at: expires }));
-  const paper = { version: 'live-read-api-v1', mode: 'bybit_live', served_at: now, open_positions: { availability: 'AVAILABLE', items: positions }, completed_trades: { availability: 'AVAILABLE', items: [] }, overview: { shortlists, research: { catalogue: { state: 'CURRENT', observed_at: now, pool_asset_count: symbols.length, assessed_count: symbols.length, eligible_count: symbols.length, assets: rows.map(row => ({ symbol: row.symbol, pair: row.symbol + '/USDT:USDT', technically_assessed: true, rankings: { LONG: { rank: row.rank } } })) } } } };
+  const paper = { version: 'live-read-api-v1', mode: 'bybit_live', served_at: now, open_positions: {
+    availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', verified_inventory: true,
+    as_of: now, expires_at: expires, items: positions
+  }, completed_trades: { availability: 'AVAILABLE', items: [] }, overview: { shortlists, research: { catalogue: { state: 'CURRENT', observed_at: now, pool_asset_count: symbols.length, assessed_count: symbols.length, eligible_count: symbols.length, assets: rows.map(row => ({ symbol: row.symbol, pair: row.symbol + '/USDT:USDT', technically_assessed: true, rankings: { LONG: { rank: row.rank } } })) } } } };
   paper.overview.rankings = shortlists;
   const evidence = { version: 'asset-analysis-read-v1', mode: 'bybit_live', read_only: true, availability: 'AVAILABLE', shortlists, assets: rows.map(row => ({ identity: { exchange: row.exchange, instrument_id: row.symbol, instrument_type: row.instrument_type }, selection: row, technical: {}, luna: { status: 'NOT_ASSESSED' }, sol: { records: [] }, positions_status: 'AVAILABLE', trades_status: 'AVAILABLE', positions: [], trades: [{ id: row.symbol + '-closed', side: 'LONG', entered_at: now, closed_at: now, exit_reason: row.symbol + ' fixture exit', net_pnl: 0 }] })) };
   evidence.history = { status: 'AVAILABLE', items: [{ timestamp: now, symbol: 'ETHUSDT', side: 'LONG', rank: 1, event: 'SHORTLIST_RECORDED' }] };
@@ -29,6 +32,13 @@ test('all asset modals use the full browser viewport across homepage and Explore
   await page.route('https://v4.rrr.trading/**', route => {
     const url=route.request().url();
     requests.push(url);
+    if(url.includes('/asset-candles/')){
+      const requestUrl=new URL(url),symbol=requestUrl.pathname.split('/').at(-1),interval=requestUrl.searchParams.get('interval');
+      const frame=({'15':'15m','60':'1h','240':'4h'})[interval];
+      return route.fulfill({json:{version:'asset-candles-read-v1',state:'CURRENT',
+        identity:{exchange:'bybit',instrument_id:symbol,instrument_type:'linear_perpetual'},timeframe:frame,
+        candles:Array.from({length:20},(_,i)=>({time:Date.now()-i*900000,open:65000,high:65200,low:64800,close:65000}))}});
+    }
     if(url.endsWith('/asset-quotes/ETHUSDT'))return route.fulfill({status:503,json:{error:'quote_refresh_failed'}});
     if(url.endsWith('/asset-quotes/1000PEPEUSDT'))return route.fulfill({json:{
       symbol:'1000PEPEUSDT',source:'bybit',availability:'AVAILABLE',price:0.01,
@@ -129,7 +139,10 @@ test('all asset modals use the full browser viewport across homepage and Explore
       }
       const marketCalls = requests.slice(before).filter(url => url.includes('api.bybit.com'));
       expect(marketCalls.filter(url => url.includes('/tickers?'))).toHaveLength(0);
-      expect(marketCalls.filter(url => url.includes('/kline?'))).toHaveLength(1);
+      expect(marketCalls.filter(url => url.includes('/kline?'))).toHaveLength(0);
+      const candleCalls=requests.slice(before).filter(url=>url.includes('/asset-candles/'));
+      expect(candleCalls.length).toBeGreaterThan(0);
+      expect(candleCalls.every(url=>new URL(url).searchParams.has('interval'))).toBe(true);
       if (symbol === 'BTC') {
         for (const [label, interval] of [['1h','60'],['4h','240'],['15m','15']]) {
           const button=modal.getByRole('button',{name:label,exact:true});
@@ -285,3 +298,108 @@ for (const width of [1440,390]) {
     expect(quoteReads).toBe(4);
   });
 }
+
+test('mounted position refresh survives evidence polls and only verified inventory changes membership', async ({page}) => {
+  test.setTimeout(30000);
+  const now=Date.now(),iso=offset=>new Date(now+offset).toISOString();
+  await page.clock.install({time:now});
+  const identity={exchange:'bybit',instrument_id:'UAIUSDT',instrument_type:'linear_perpetual'};
+  const selection={symbol:'UAIUSDT',...identity,side:'LONG',rank:1,timeframe:'1h',state:'CURRENT',observed_at:iso(0)};
+  const ethIdentity={...identity,instrument_id:'ETHUSDT'};
+  const asset=(id,side)=>({identity:id,selection:{...selection,...id,symbol:id.instrument_id,side},
+    technical:{},sol:{records:[]},positions:[],trades:[]});
+  const evidence={version:'asset-analysis-read-v1',mode:'bybit_live',read_only:true,
+    assets:[asset(identity,'LONG'),asset(ethIdentity,'SHORT')],
+    history:{status:'AVAILABLE',items:[
+      {timestamp:iso(0),symbol:'UAIUSDT',side:'LONG',rank:1,event:'SHORTLIST_RECORDED'},
+      {timestamp:iso(0),symbol:'ETHUSDT',side:'SHORT',rank:2,event:'SHORTLIST_RECORDED'}]}};
+  const catalogue={state:'CURRENT',observed_at:iso(0),pool_asset_count:2,assessed_count:2,eligible_count:2,
+    assets:[identity,ethIdentity].map(({instrument_id:symbol,exchange})=>({
+      symbol,exchange,pair:symbol+'/USDT:USDT',technically_assessed:true
+    }))};
+  let position,mode='verified',holdNext=false,releaseHeld;
+  const live=observed=>{const availability=mode==='partial'?'PARTIAL':mode==='stale'?'STALE':
+    mode==='unavailable'?'UNAVAILABLE':'AVAILABLE';
+    return {version:'live-read-api-v1',mode:'bybit_live',served_at:observed,overview:{research:{catalogue}},open_positions:{
+      availability,inventory_availability:availability,verified_inventory:availability==='AVAILABLE',
+      as_of:observed,expires_at:new Date(Date.parse(observed)+60000).toISOString(),
+      items:position?[{...position,mark_observed_at:observed,mark_expires_at:new Date(Date.parse(observed)+60000).toISOString()}]:[]}};};
+  await page.route('https://v4.rrr.trading/**',async route=>{
+    const url=route.request().url();
+    if(url.endsWith('/asset-analysis'))return route.fulfill({json:evidence});
+    if(url.endsWith('/live')){
+      // Model an exchange observation made before the browser receives it.
+      const snapshot=live(await page.evaluate(()=>new Date(Date.now()-1000).toISOString()));
+      if(holdNext){holdNext=false;await new Promise(resolve=>{releaseHeld=()=>resolve();});}
+      return route.fulfill({json:snapshot});
+    }
+    if(url.includes('/asset-candles/'))return route.fulfill({json:{version:'asset-candles-read-v1',state:'CURRENT',
+      identity:url.includes('/ETHUSDT?')?ethIdentity:identity,timeframe:'15m',
+      candles:Array.from({length:20},(_,i)=>({time:now-i*900000,open:100,high:102,low:99,close:101}))}});
+    return route.fulfill({json:{}});
+  });
+  await page.route('https://api.rrr.trading/**',route=>route.fulfill({json:{}}));
+  await page.route('https://api.bybit.com/**',route=>route.fulfill({json:{retCode:0,result:{list:[]}}}));
+  await page.route('https://stream.radiorrr.com/**',route=>route.fulfill({body:''}));
+  await page.goto('/asset-explorer/');
+  const content=page.frameLocator('#page-content');
+  const modal=page.locator('#homepage-analysis-modal');
+  const openAsset=symbol=>content.locator(`.candidate-portrait[data-symbol="${symbol}"] button`).first().click();
+  const positionSection=modal.locator('section.aa-section').filter({
+    has:page.getByRole('heading',{name:'Open position',exact:true})
+  });
+  await openAsset('UAI');
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.aa-identity-ticker')).toHaveText('UAI');
+  await expect(positionSection).toContainText('NO OPEN POSITION');
+  position={id:'uai-open-1',symbol:'UAIUSDT',exchange:'bybit',instrument_type:'linear_perpetual',identity,side:'LONG',availability:'AVAILABLE',
+    quantity:'2',entry_price:'100',current_mark:'101',unrealized_pnl:'2',entry_authority:'SOL',
+    entered_at:iso(-60000),mark_observed_at:iso(0),mark_expires_at:iso(120000),
+    financials:{position_notional_usdt:'202'},protection:{status:'PROTECTED',active_stop:'95'}};
+  for(let poll=0;poll<3;poll++){
+    const response=page.waitForResponse(r=>r.url()==='https://v4.rrr.trading/v4/live');
+    await page.clock.runFor(30000);
+    const snapshot=await (await response).json();
+    expect(snapshot.open_positions.items).toEqual([expect.objectContaining({id:position.id,identity})]);
+    await expect(modal.locator('.aa-position-card')).toContainText('OPEN LONG');
+  }
+  expect(await modal.locator('.aa-position-summary').isVisible()).toBe(true);
+  expect(await modal.locator('.aa-chart svg [data-marker="Entry"]').count()).toBe(1);
+  for(const degraded of ['partial','stale','unavailable']){
+    mode=degraded;
+    await page.clock.fastForward(30000);
+    await expect(modal.locator('.aa-position-card')).toContainText('OPEN LONG');
+    await expect(modal.locator('.aa-position-card')).toContainText('STALE');
+    await expect(modal.locator('.aa-position-summary')).toContainText('Last verified position · STALE');
+    expect(await modal.locator('.aa-chart svg [data-marker="Entry"]').count()).toBe(1);
+  }
+  mode='verified';
+  await page.clock.fastForward(30000);
+  await expect(modal.locator('.aa-position-card')).not.toContainText('STALE');
+  await expect(modal.locator('.aa-position-summary')).toBeVisible();
+  expect(await modal.locator('.aa-chart svg [data-marker="Entry"]').count()).toBe(1);
+  holdNext=true;
+  await page.clock.fastForward(30000);
+  await expect.poll(()=>Boolean(releaseHeld)).toBe(true);
+  position=null;
+  await page.clock.fastForward(30000);
+  await expect(modal.locator('.aa-position-card')).toContainText('NO OPEN POSITION');
+  await expect(modal.locator('.aa-position-summary')).toBeHidden();
+  expect(await modal.locator('.aa-chart svg [data-marker="Entry"]').count()).toBe(0);
+  expect(releaseHeld).toBeTruthy();
+  releaseHeld();
+  releaseHeld=null;
+  await page.clock.runFor(100);
+  await expect(modal.locator('.aa-position-card')).toContainText('NO OPEN POSITION');
+  holdNext=true;
+  await page.clock.fastForward(30000);
+  await expect.poll(()=>Boolean(releaseHeld)).toBe(true);
+  const close=modal.getByRole('button',{name:'Close Asset Analysis'});
+  await close.click();
+  await expect(modal).toBeHidden();
+  await openAsset('ETH');
+  await expect(modal.locator('.aa-identity-ticker')).toHaveText('ETH');
+  releaseHeld();
+  await page.clock.runFor(100);
+  await expect(positionSection).toContainText('NO OPEN POSITION');
+});
