@@ -198,7 +198,7 @@
     selected=a;origin=card;activeTab=Number.isInteger(options.tab)&&options.tab>=0&&options.tab<names.length?options.tab:0;planContext=options.plan||null;
     host?.querySelectorAll('.aa-card').forEach(c=>c.setAttribute('aria-expanded',String(c===card)));
     paintBanner(a.identity.instrument_id.replace(/USDT$/,''),a);
-    panel.hidden=false;activeQuote=null;renderTabs();maintainQuote();clearInterval(evidenceRefreshTimer);evidenceRefreshTimer=setInterval(refreshSelectedEvidence,30000);if(host){$('panel-title').focus({preventScroll:true});panel.scrollIntoView({behavior:'instant',block:'start'});}
+    panel.hidden=false;renderTabs();maintainQuote();clearInterval(evidenceRefreshTimer);evidenceRefreshTimer=setInterval(refreshSelectedEvidence,30000);if(host){$('panel-title').focus({preventScroll:true});panel.scrollIntoView({behavior:'instant',block:'start'});}
   }
   function close() {clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();panel.hidden=true;selected=null;host.querySelectorAll('.aa-card').forEach(c=>c.setAttribute('aria-expanded','false'));origin?.focus({preventScroll:true});}
   function renderTabs() {
@@ -224,14 +224,36 @@
     const line=(price,label,color)=>{if(!Number.isFinite(Number(price))||Number(price)<=0)return;const yy=y(Number(price));svg.append(element('line',{x1:left,x2:w-right,y1:yy,y2:yy,stroke:color,'stroke-dasharray':'5 4','data-marker':label}));};
     line(position?.entry_price,'Entry','#7adcf0');line(position?.protection?.active_stop??position?.protection?.original_stop,'Stop','#ffab73');line(position?.protection?.take_profit??position?.take_profit,'Target','#8ae3b4');chart.append(svg);
   }
-  let activeQuote;
-  const pendingQuotes=new Map(), refreshedQuotes=new Map();
+  const pendingQuotes=new Map(), refreshedQuotes=new Map(), refreshingQuotes=new Set(), quoteRetryAt=new Map();
+  const quoteKey=identity=>[identity?.exchange,identity?.instrument_id,identity?.instrument_type].join(':');
+  function verifiedQuote(raw,asset){
+    const identity=asset?.identity,provided=object(raw?.identity);
+    if(!identity||raw?.symbol!==identity.instrument_id||raw?.source!=='bybit')return null;
+    if(Object.keys(provided).length&&['exchange','instrument_id','instrument_type'].some(k=>provided[k]!==identity[k]))return null;
+    for(const key of ['exchange','instrument_id','instrument_type'])if(raw[key]!==undefined&&raw[key]!==identity[key])return null;
+    const availability=raw.availability||raw.ticker_health,price=Number(raw.last_traded_price??raw.price);
+    const sourceAt=raw.source_at||raw.ticker_observed_at,observedAt=raw.observed_at||raw.evidence?.ticker?.observed_at||sourceAt;
+    const expiresAt=raw.expires_at||raw.ticker_expires_at,source=Date.parse(sourceAt),observed=Date.parse(observedAt),expires=Date.parse(expiresAt);
+    if(!['AVAILABLE','PARTIAL','STALE'].includes(availability)||!Number.isFinite(price)||price<=0||
+      !Number.isFinite(source)||!Number.isFinite(observed)||!Number.isFinite(expires)||source>observed||observed>Date.now()+30000||expires<=source)return null;
+    return {...raw,identity:{exchange:identity.exchange,instrument_id:identity.instrument_id,instrument_type:identity.instrument_type},
+      symbol:identity.instrument_id,price,last_traded_price:price,price_basis:'LAST_TRADED',availability,
+      source_at:sourceAt,observed_at:observedAt,expires_at:expiresAt};
+  }
+  function acceptQuote(candidate,key){
+    const previous=refreshedQuotes.get(key),source=Date.parse(candidate.source_at),observed=Date.parse(candidate.observed_at);
+    if(previous){const oldSource=Date.parse(previous.source_at),oldObserved=Date.parse(previous.observed_at);
+      if(source<oldSource||observed<oldObserved||source===oldSource&&observed===oldObserved)return;}
+    refreshedQuotes.set(key,candidate);
+  }
   function maintainQuote() {
     clearQuoteExpiry();
-    if(!selected||document.hidden||activeQuote?.ticker_health==='REFRESHING')return;
-    const quote=savedQuote(selected.identity.instrument_id);
-    const wait=currentQuote(quote)?Date.parse(quote.ticker_expires_at)-Date.now():activeQuote?.retryAt-Date.now();
-    if(wait>0)quoteExpiryTimer=setTimeout(maintainQuote,wait);
+    if(!selected||document.hidden)return;
+    const key=quoteKey(selected.identity);
+    if(refreshingQuotes.has(key))return;
+    const quote=savedQuote(selected.identity.instrument_id),expiry=Date.parse(quote?.ticker_expires_at);
+    const wait=currentQuote(quote)?expiry-Date.now():(quoteRetryAt.get(key)||0)-Date.now();
+    if(Number.isFinite(wait)&&wait>0)quoteExpiryTimer=setTimeout(maintainQuote,wait);
     else refreshQuote(selected);
   }
   function updateQuoteDisplay(quote) {
@@ -249,42 +271,34 @@
   }
   async function refreshQuote(asset) {
     const symbol=asset.identity.instrument_id;
-    const refresh={symbol,ticker_health:'REFRESHING'};
-    activeQuote=refresh;
-    updateQuoteDisplay(refresh);
-    if(!pendingQuotes.has(symbol)){
-      pendingQuotes.set(symbol,fetchJson('asset-quotes/'+encodeURIComponent(symbol))
-        .finally(()=>pendingQuotes.delete(symbol)));
+    const key=quoteKey(asset.identity);
+    if(refreshingQuotes.has(key))return;
+    refreshingQuotes.add(key);updateQuoteDisplay(savedQuote(symbol));
+    if(!pendingQuotes.has(key)){
+      const request=fetchJson('asset-quotes/'+encodeURIComponent(symbol));pendingQuotes.set(key,request);
+      request.then(()=>{if(pendingQuotes.get(key)===request)pendingQuotes.delete(key);},()=>{if(pendingQuotes.get(key)===request)pendingQuotes.delete(key);});
     }
-    let quote;
     try {
-      quote=await pendingQuotes.get(symbol);
-      if(quote.symbol!==symbol||quote.source!=='bybit'||!['AVAILABLE','STALE','UNAVAILABLE'].includes(quote.availability))throw Error('Invalid quote');
-      if(quote.availability==='AVAILABLE'&&!currentQuote({...quote,ticker_health:quote.availability,ticker_expires_at:quote.expires_at}))throw Error('Invalid quote');
-    } catch {
-      quote={symbol,availability:'RETRIEVAL FAILED'};
+      const quote=verifiedQuote(await pendingQuotes.get(key),asset);
+      if(!quote)throw Error('Invalid quote');
+      acceptQuote(quote,key);
+    } catch { /* Keep the last verified quote visible during transient failures. */ }
+    finally {
+      refreshingQuotes.delete(key);quoteRetryAt.set(key,Date.now()+30000);
+      if(selected&&quoteKey(selected.identity)===key){updateQuoteDisplay(savedQuote(symbol));maintainQuote();}
     }
-    if(quote.availability==='AVAILABLE')refreshedQuotes.set(symbol,quote);
-    if(selected?.identity?.exchange!==asset.identity.exchange||
-      selected?.identity?.instrument_id!==symbol||
-      selected?.identity?.instrument_type!==asset.identity.instrument_type||activeQuote!==refresh)return;
-    activeQuote={symbol,quote,retryAt:Date.now()+30000};
-    updateQuoteDisplay(savedQuote(symbol));
-    maintainQuote();
   }
   function savedQuote(symbol) {
-    const refreshed=activeQuote?.symbol===symbol?activeQuote:null;
-    if(refreshed?.ticker_health)return refreshed;
-    const saved=data?.market_prices?.[symbol];
-    const cached=refreshedQuotes.get(symbol);
-    const usableCache=cached&&Date.parse(cached.expires_at)>Date.now()
-      && !(Date.parse(saved?.source_at)>Date.parse(cached.source_at));
-    const quote=refreshed?.quote||(usableCache?cached:saved);
-    if(quote)return {...quote,ticker_health:quote.availability,ticker_observed_at:quote.source_at,
-      ticker_expires_at:quote.expires_at,evidence:{ticker:{source:quote.source,observed_at:quote.observed_at}}};
-    if(data?.market_prices)return null;
-    if(data?.fallback)return {ticker_health:'RETRIEVAL FAILED'};
-    return data?.canonical_observations?.market_context?.market?.assets?.[symbol];
+    if(!selected||selected.identity.instrument_id!==symbol)return null;
+    const key=quoteKey(selected.identity),cached=refreshedQuotes.get(key);
+    const raw=data?.market_prices?.[symbol]||data?.canonical_observations?.market_context?.market?.assets?.[symbol];
+    const saved=verifiedQuote(raw,selected);if(saved)acceptQuote(saved,key);let quote=saved;
+    if(cached&&(!saved||Date.parse(cached.source_at)>Date.parse(saved.source_at)||
+      Date.parse(cached.source_at)===Date.parse(saved.source_at)&&Date.parse(cached.observed_at)>Date.parse(saved.observed_at)))quote=cached;
+    if(!quote){if(refreshingQuotes.has(key))return {identity:selected.identity,ticker_health:'UNAVAILABLE',refreshing:true};return data?.fallback?{ticker_health:'RETRIEVAL FAILED'}:null;}
+    return {...quote,ticker_health:quote.availability,ticker_observed_at:quote.source_at,
+      ticker_expires_at:quote.expires_at,refreshing:refreshingQuotes.has(key),
+      evidence:{ticker:{source:quote.source,observed_at:quote.observed_at}}};
   }
   let quoteExpiryTimer;
   function clearQuoteExpiry(){clearTimeout(quoteExpiryTimer);}
@@ -297,17 +311,17 @@
     const expiry=Date.parse(quote?.ticker_expires_at);
     const remaining=expiry-Date.now();
     const state=remaining<=0?'STALE':quote?.ticker_health||(quote?'UNKNOWN':'UNAVAILABLE');
-    const current=currentQuote(quote);
-    if(current){
+    const current=currentQuote(quote),hasQuote=Number.isFinite(Number(price))&&Number(price)>0&&Number.isFinite(Date.parse(quote?.ticker_observed_at));
+    if(hasQuote){
       const value=node('strong',fmtPrice(price),'aa-quote-price');
       value.append(node('small',' USDT'));
       summary.append(node('span','Last traded','aa-quote-label'),value);
-    }else summary.append(node('span',state==='REFRESHING'?'Refreshing quote...':state==='RETRIEVAL FAILED'?'Quote refresh failed':'Price unavailable','aa-quote-unavailable'));
-    if(current&&Number.isFinite(change))summary.append(node('span',(change>0?'+':'')+fmtPercent(change)+'% / 24h','aa-quote-change '+valueTone(change)));
+    }else summary.append(node('span',quote?.refreshing?'Refreshing quote...':state==='RETRIEVAL FAILED'?'Quote refresh failed':'Price unavailable','aa-quote-unavailable'));
+    if(hasQuote&&Number.isFinite(change))summary.append(node('span',(change>0?'+':'')+fmtPercent(change)+'% / 24h','aa-quote-change '+valueTone(change)));
     banner.insertBefore(summary,banner.lastElementChild);
-    if(state==='AVAILABLE'&&current)return;
+    if(current&&quote?.ticker_health==='AVAILABLE'&&!quote?.refreshing)return;
     const label=state==='STALE'||state==='CURRENT'?'Quote freshness':'Quote feed';
-    const status=node('span',label+' \u00b7 '+(state==='AVAILABLE'?'UNKNOWN':state),'aa-quote-state');
+    const status=node('span',quote?.refreshing?'Refreshing \u00b7 '+state:label+' \u00b7 '+(state==='AVAILABLE'?'UNKNOWN':state),'aa-quote-state');
     status.dataset.quoteState=state;
     summary.append(status);
   }
@@ -316,6 +330,9 @@
       const existing=body.querySelector('.aa-market');
       const market=existing||node('details',undefined,'aa-market');
       market.replaceChildren(node('summary','Market data details'),pairs([
+        ['Instrument',quote.identity?[quote.identity.exchange,quote.identity.instrument_id,quote.identity.instrument_type].join(' \u00b7 '):'UNAVAILABLE'],
+        ['Price basis','Last traded'],['Last traded price',fmtPrice(quote.price)+' USDT'],
+        ['Mark price',Number.isFinite(Number(quote.mark_price))&&Number(quote.mark_price)>0?fmtPrice(Number(quote.mark_price))+' USDT':'UNAVAILABLE'],
         ['Source',quote.evidence?.ticker?.source||'UNKNOWN'],['Source timestamp',time(quote.ticker_observed_at)],
         ['Observed at',time(quote.evidence?.ticker?.observed_at)],['Expiry',time(quote.ticker_expires_at)],
         ['Feed health',Date.parse(quote.ticker_expires_at)<=Date.now()?'STALE':quote.ticker_health||'UNKNOWN']
@@ -689,7 +706,7 @@
       if(version===requestVersion)detail.replaceChildren(node('p','UNAVAILABLE · Bybit Live asset evidence could not be verified. Close and reopen to retry.','aa-note'));
     } finally {if(version===requestVersion)panel.setAttribute('aria-busy','false');}
   }
-  function clear(keepContent=false){activeQuote=null;clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();requestVersion++;planContext=null;selected=null;if(!keepContent){tabs.replaceChildren();detail.replaceChildren();}panel.setAttribute('aria-busy','false');}
+  function clear(keepContent=false){clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();requestVersion++;planContext=null;selected=null;if(!keepContent){tabs.replaceChildren();detail.replaceChildren();}panel.setAttribute('aria-busy','false');}
   async function load() {
     $('refresh').disabled=true;host.setAttribute('aria-busy','true');$('status').textContent='Loading Bybit Live evidence…';close();
     try {

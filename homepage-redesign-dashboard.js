@@ -72,7 +72,13 @@
   const timestampNode=$('home-market-updated');
   const timeframes=[['5m','5 Min'],['15m','15 Min'],['1h','1 Hour'],['4h','4 Hour']];
   let signature='';
-  const prices=new Map(); // Last validated observations, page memory only.
+  const prices=new Map(); // Last validated quote per full instrument identity, page memory only.
+  const quoteIdentity=(item,symbol)=>{
+    const supplied=item?.identity||item||{};
+    const identity={exchange:supplied.exchange||'bybit',instrument_id:supplied.instrument_id||item?.symbol||symbol,
+      instrument_type:supplied.instrument_type||'linear_perpetual'};
+    return identity.exchange==='bybit'&&identity.instrument_id===symbol&&identity.instrument_type==='linear_perpetual'?identity:null;
+  };
   function viewState(v,now){
     const source=stamp(v?.source_at),observed=stamp(v?.observed_at),expires=stamp(v?.expires_at);
     if(!v||!['CURRENT','STALE'].includes(v.state)||source===null||observed===null||expires===null||source>observed||observed>now+30000||expires<=source)return 'UNAVAILABLE';
@@ -323,15 +329,18 @@
     const rows=[];
     const add=(label,value,note,state,source)=>rows.push({label,value,note:state==='STALE'?'STALE · '+note:note,state,source});
     for(const symbol of ['BTC','ETH']){
-      const item=valid?data.market_prices?.[symbol+'USDT']:null;
-      const price=num(item?.price),change=num(item?.change_24h_pct),source=stamp(item?.source_at),observed=stamp(item?.observed_at),expires=stamp(item?.expires_at);
-      const ok=item?.symbol===symbol+'USDT'&&item.source==='bybit'&&item.availability==='AVAILABLE'&&price!==null&&price>0&&change!==null&&change>-100&&source!==null&&observed!==null&&expires!==null&&source<=observed&&observed<=now&&expires>source;
-      const previous=prices.get(symbol);
-      if(ok && (!previous || source>stamp(previous.source_at) && observed>=stamp(previous.observed_at)))prices.set(symbol,{...item});
-      const saved=prices.get(symbol),stale=!ok||saved!==undefined&&(now>=stamp(saved.expires_at)||saved.source_at!==item?.source_at);
-      add(symbol,saved?'$'+fmt(Math.round(num(saved.price)),0):'Unavailable',saved?pct(saved.change_24h_pct)+' · 24h · Source: '+date(saved.source_at)+' · Expires: '+date(saved.expires_at):'—',saved?stale?'STALE':'CURRENT':'UNAVAILABLE',saved?.source_at);
+      const instrument=symbol+'USDT',item=valid?data.market_prices?.[instrument]:null,identity=quoteIdentity(item,instrument);
+      const price=num(item?.last_traded_price??item?.price),change=num(item?.change_24h_pct),source=stamp(item?.source_at),observed=stamp(item?.observed_at),expires=stamp(item?.expires_at);
+      const ok=item?.symbol===instrument&&identity!==null&&item.source==='bybit'&&['AVAILABLE','PARTIAL','STALE'].includes(item.availability)&&price!==null&&price>0&&(change===null||change>-100)&&source!==null&&observed!==null&&expires!==null&&source<=observed&&observed<=now+30000&&expires>source;
+      const key=[identity?.exchange,instrument,identity?.instrument_type].join(':');
+      const previous=identity?prices.get(key):null;
+      const newer=!previous||source>stamp(previous.source_at)&&observed>=stamp(previous.observed_at)||source===stamp(previous.source_at)&&observed>stamp(previous.observed_at);
+      if(ok&&newer)prices.set(key,{...item,price,last_traded_price:price,price_basis:'LAST_TRADED',identity});
+      const saved=identity?prices.get(key):null;
+      const stale=!ok||item?.availability==='STALE'||saved!==undefined&&(now>=stamp(saved.expires_at)||saved.source_at!==item?.source_at||saved.observed_at!==item?.observed_at||saved.price!==price||num(saved.change_24h_pct)!==change);
+      add(symbol,saved?fmt(Math.round(num(saved.price)),0)+' USDT':'Unavailable',saved?pct(saved.change_24h_pct)+' · 24h · Last traded · Source: '+date(saved.source_at)+' · Expires: '+date(saved.expires_at):'—',saved?stale?'STALE':saved.availability==='PARTIAL'?'PARTIAL':'CURRENT':'UNAVAILABLE',saved?.source_at);
       const move=saved?num(saved.change_24h_pct):null;
-      Object.assign(rows[rows.length-1],{note:move===null?'Change unavailable':(stale?'STALE · ':'')+(move>0?'\u25b2 ':move<0?'\u25bc ':'')+pct(move)+' · 24h',tone:move>0?'positive':move<0?'negative':'neutral',change24h:move});
+      Object.assign(rows[rows.length-1],{note:move===null?(stale?'STALE · ':'')+'Last traded · 24h change unavailable':(stale?'STALE · ':'')+(move>0?'\u25b2 ':move<0?'\u25bc ':'')+pct(move)+' · 24h · Last traded',tone:move>0?'positive':move<0?'negative':'neutral',change24h:move,identity:saved?.identity});
       // The historical candle series has its own Bybit source and freshness;
       // a stale/missing ticker must not hide an independently current chart.
       rows[rows.length-1].history=sparklinePoints(data?.market_price_history?.[symbol+'USDT'],symbol,now);
@@ -383,6 +392,7 @@
     rows.forEach((row,i)=>{
       const card=cardNodes[i];
       card.dataset.state=row.state;
+      if(row.identity){card.dataset.exchange=row.identity.exchange;card.dataset.instrumentId=row.identity.instrument_id;card.dataset.instrumentType=row.identity.instrument_type;}
       card.title=row.state+' · Source: '+date(row.source);
       if(i<2){
         card.dataset.tone=row.tone;
