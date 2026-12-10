@@ -31,8 +31,9 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'homepage-redesign-dashb
   fetch: () => { throw new Error('Sparkline rendering must not fetch'); }
 });
 
-const at = new Date(Date.now() - 1000).toISOString();
-const end = Math.floor(Date.now() / 900000) * 900;
+const end = Date.parse('2026-12-10T00:00:00Z') / 1000;
+const now = (end + 30) * 1000;
+const at = new Date(now - 1000).toISOString();
 const expires = new Date((end + 1020) * 1000).toISOString();
 const points = Array.from({length: 96}, (_, index) => [end - (95 - index) * 900, 1900 + index % 9]);
 const series = {
@@ -47,12 +48,12 @@ const data = {
   }}
 };
 const update = (history, display = 'CURRENT') => listeners['rrr-v4-home-position-snapshot']({
-  detail: {data: {...data, market_price_history: history && {ETHUSDT: history}}, diagnostics: {display}}
+  detail: {data: {...data, market_price_history: history && {ETHUSDT: history}}, diagnostics: {display, estimated_server_time_ms: now}}
 });
 const eth = nodes.get('home-market-cards').children[1];
 const chart = eth.children[4];
 update(series);
-assert.equal(eth.children[1].textContent, '$1,962');
+assert.equal(eth.children[1].textContent, '1,962 USDT');
 assert.equal(eth.dataset.tone, 'negative');
 assert.equal(chart.hidden, false);
 assert.match(chart.children[0].children[2].attrs.d, /^M2\.00 .* L118\.00 /);
@@ -60,6 +61,7 @@ assert.equal((chart.children[0].children[2].attrs.d.match(/L/g) || []).length, 9
 
 for (const history of [
   undefined, {...series, state: 'STALE'}, {...series, state: 'PARTIAL'},
+  {...series, symbol: 'BTCUSDT'}, {...series, source: 'other'},
   {...series, expires_at: at}, {...series, points: points.slice(1)},
   {...series, points: [points[1], ...points.slice(1)]},
   {...series, points: [points[1], points[0], ...points.slice(2)]}
@@ -68,7 +70,7 @@ for (const history of [
   update(history);
   assert.equal(chart.hidden, true);
   assert.equal(chart.children.length, 0);
-  assert.equal(eth.children[1].textContent, '$1,962');
+  assert.equal(eth.children[1].textContent, '1,962 USDT');
 }
 update(series, 'RETAINED');
 assert.equal(chart.hidden, false);
@@ -77,6 +79,6 @@ assert.match(nodes.get('home-market-updated').textContent,/Refresh failed/);
 listeners['rrr-v4-home-position-snapshot']({detail:{data:{
   version:'live-read-api-v1',mode:'bybit_live',served_at:at,
   market_price_history:{ETHUSDT:series}
-},diagnostics:{display:'CURRENT'}}});
+},diagnostics:{display:'CURRENT',estimated_server_time_ms:now}}});
 assert.equal(eth.dataset.state,'STALE');
 assert.equal(chart.hidden,false,'fresh historical candles remain visible when the separate quote is absent');

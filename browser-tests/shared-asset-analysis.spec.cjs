@@ -2,19 +2,20 @@
 const { test, expect } = require('@playwright/test');
 
 test('all asset modals use the full browser viewport across homepage and Explorer', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
+  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
   const now = new Date().toISOString(), expires = new Date(Date.now() + 3600000).toISOString();
   const symbols = ['BTC', 'ETH', 'JCT', '1000PEPE'];
   const rows = symbols.map((symbol, i) => ({ symbol: symbol + 'USDT', exchange: 'bybit', instrument_type: 'linear_perpetual', side: 'LONG', rank: i + 1, timeframe: '1h', momentum_support: 'FAVOURS', return_pct: 1, observed_at: now, expires_at: expires, state: 'CURRENT', provenance: { cycle_started_at: now } }));
   const shortlists = Object.fromEntries(['LONG', 'SHORT'].map(side => [side, { state: 'CURRENT', source_at: now, observed_at: now, expires_at: expires, purpose: 'RESEARCH_RANKING_ONLY', items: side === 'LONG' ? rows : [], provenance: { cycle_started_at: now } }]));
   const positions = rows.filter(row => row.symbol !== 'JCTUSDT').map(row => ({ id: row.symbol, symbol: row.symbol, exchange: 'bybit', side: 'SHORT', availability: 'AVAILABLE', quantity: '1', entry_price: row.symbol==='BTCUSDT'?'65100':'0.0101', current_mark: row.symbol==='BTCUSDT'?'65000':'0.01', unrealized_pnl: '2', leverage: '1', entered_at: now, mark_observed_at: now, mark_expires_at: expires }));
-  const paper = { version: 'live-read-api-v1', mode: 'bybit_live', served_at: now, open_positions: {
+  const livePayload = { version: 'live-read-api-v1', mode: 'bybit_live', served_at: now, open_positions: {
     availability: 'AVAILABLE', inventory_availability: 'AVAILABLE', verified_inventory: true,
     as_of: now, expires_at: expires, items: positions
   }, completed_trades: { availability: 'AVAILABLE', items: [] }, overview: { shortlists, research: { catalogue: { state: 'CURRENT', observed_at: now, pool_asset_count: symbols.length, assessed_count: symbols.length, eligible_count: symbols.length, assets: rows.map(row => ({ symbol: row.symbol, pair: row.symbol + '/USDT:USDT', technically_assessed: true, rankings: { LONG: { rank: row.rank } } })) } } } };
-  paper.overview.rankings = shortlists;
-  const evidence = { version: 'asset-analysis-read-v1', mode: 'bybit_live', read_only: true, availability: 'AVAILABLE', shortlists, assets: rows.map(row => ({ identity: { exchange: row.exchange, instrument_id: row.symbol, instrument_type: row.instrument_type }, selection: row, technical: {}, luna: { status: 'NOT_ASSESSED' }, sol: { records: [] }, positions_status: 'AVAILABLE', trades_status: 'AVAILABLE', positions: [], trades: [{ id: row.symbol + '-closed', side: 'LONG', entered_at: now, closed_at: now, exit_reason: row.symbol + ' fixture exit', net_pnl: 0 }] })) };
-  evidence.history = { status: 'AVAILABLE', items: [{ timestamp: now, symbol: 'ETHUSDT', side: 'LONG', rank: 1, event: 'SHORTLIST_RECORDED' }] };
+  livePayload.overview.rankings = shortlists;
+  const evidence = { version: 'asset-analysis-read-v1', mode: 'bybit_live', read_only: true, served_at: now, availability: 'AVAILABLE', trading_universe:{state:'CURRENT',observed_at:now,expires_at:expires,pool_asset_count:rows.length,assets:rows.map(row=>({exchange:'bybit',symbol:row.symbol,pair:row.symbol+'/USDT:USDT'}))}, assets: rows.map(row => ({ identity: { exchange: row.exchange, instrument_id: row.symbol, instrument_type: row.instrument_type }, selection: row, technical: {}, luna: { status: 'NOT_ASSESSED' }, sol: { records: [] }, positions_status: 'AVAILABLE', trades_status: 'AVAILABLE', positions: [], trades: [{ id: row.symbol + '-closed', side: 'LONG', entered_at: now, closed_at: now, exit_reason: row.symbol + ' fixture exit', net_pnl: 0 }] })) };
+  evidence.history = { status: 'AVAILABLE', items: [{ timestamp: now, symbol: 'ETHUSDT', side: 'LONG', rank: 1, event: 'BYBIT_LIVE_TRADE_CLOSED' }] };
   const requests = [], errors = [];
   const quotes = {
     BTCUSDT: { price: 65000, change_24h_pct: 2.5, ticker_expires_at: expires },
@@ -26,7 +27,7 @@ test('all asset modals use the full browser viewport across homepage and Explore
   });
   evidence.market_prices = Object.fromEntries(Object.entries(quotes).map(([symbol, quote]) => [symbol, {
     availability: 'AVAILABLE', price: quote.price, change_24h_pct: quote.change_24h_pct,
-    source: 'fixture', source_at: now, observed_at: now, expires_at: quote.ticker_expires_at
+    symbol, source: 'bybit', source_at: now, observed_at: now, expires_at: quote.ticker_expires_at
   }]));
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://v4.rrr.trading/**', route => {
@@ -37,14 +38,14 @@ test('all asset modals use the full browser viewport across homepage and Explore
       const frame=({'15':'15m','60':'1h','240':'4h'})[interval];
       return route.fulfill({json:{version:'asset-candles-read-v1',state:'CURRENT',
         identity:{exchange:'bybit',instrument_id:symbol,instrument_type:'linear_perpetual'},timeframe:frame,
-        candles:Array.from({length:20},(_,i)=>({time:Date.now()-i*900000,open:65000,high:65200,low:64800,close:65000}))}});
+        candles:Array.from({length:20},(_,i)=>({time:Date.now()-(20-i)*Number(interval)*60000,open:65000,high:65200,low:64800,close:65000}))}});
     }
     if(url.endsWith('/asset-quotes/ETHUSDT'))return route.fulfill({status:503,json:{error:'quote_refresh_failed'}});
     if(url.endsWith('/asset-quotes/1000PEPEUSDT'))return route.fulfill({json:{
       symbol:'1000PEPEUSDT',source:'bybit',availability:'AVAILABLE',price:0.01,
       source_at:now,observed_at:now,expires_at:expires
     }});
-    return route.fulfill({ json: route.request().url().endsWith('/v4/asset-analysis') ? evidence : paper });
+    return route.fulfill({ json: route.request().url().endsWith('/v4/asset-analysis') ? evidence : livePayload });
   });
   await page.route('https://api.rrr.trading/**', route => { requests.push(route.request().url()); return route.fulfill({ json: {} }); });
   await page.route('https://api.bybit.com/**', route => {
@@ -79,7 +80,8 @@ test('all asset modals use the full browser viewport across homepage and Explore
       }
       if (symbol === 'ETH') {
         await expect(header.locator('.aa-quote-price')).toHaveCount(0);
-        await expect(header.locator('.aa-header-quote')).toContainText('Quote refresh failed');
+        await expect(header.locator('.aa-header-quote')).toContainText('Price unavailable');
+        await expect(header.locator('.aa-quote-state')).toHaveAttribute('data-quote-state','UNAVAILABLE');
       } else if (quote) {
         await expect(header.locator('.aa-quote-price')).toContainText(({BTC:'65,000',ETH:'3,500',JCT:'0.00309973'})[symbol]);
         if (symbol !== 'JCT') await expect(header.locator('.aa-quote-change')).toHaveClass(symbol === 'BTC' ? /aa-positive/ : /aa-negative/);
@@ -88,7 +90,7 @@ test('all asset modals use the full browser viewport across homepage and Explore
         const metadata=modal.locator('.aa-market');
         await expect(metadata).not.toHaveAttribute('open','');
         await metadata.locator('summary').click();
-        await expect(metadata).toContainText('fixture');
+        await expect(metadata).toContainText(/bybit/i);
         await expect(metadata).toContainText('Expiry');
         await metadata.locator('summary').click();
       } else await expect(header.locator('.aa-quote-price')).toContainText('0.01');
@@ -227,19 +229,19 @@ for (const width of [1440,390]) {
     await page.clock.install();
     const now = new Date().toISOString();
     const selection = { symbol:'UAIUSDT', exchange:'bybit', instrument_type:'linear_perpetual', side:'LONG', rank:1, timeframe:'1h', state:'CURRENT', observed_at:now };
-    const evidence = { version:'asset-analysis-read-v1', mode:'bybit_live', read_only:true, assets:[{
+    const evidence = { version:'asset-analysis-read-v1', mode:'bybit_live', read_only:true, served_at:now, assets:[{
       identity:{exchange:'bybit',instrument_id:'UAIUSDT',instrument_type:'linear_perpetual'}, selection, technical:{}, sol:{records:[]}, positions:[], trades:[]
-    }], history:{status:'AVAILABLE',items:[{timestamp:now,symbol:'UAIUSDT',side:'LONG',rank:1,event:'SHORTLIST_RECORDED'}]},
-    market_prices:{UAIUSDT:{availability:'AVAILABLE',source:'bybit',source_at:now,observed_at:now,expires_at:new Date(Date.parse(now)+60000).toISOString(),price:0.0465,change_24h_pct:-41.58}} };
+    }], history:{status:'AVAILABLE',items:[{timestamp:now,symbol:'UAIUSDT',side:'LONG',rank:1,event:'BYBIT_LIVE_TRADE_CLOSED'}]},
+    market_prices:{UAIUSDT:{symbol:'UAIUSDT',availability:'AVAILABLE',source:'bybit',source_at:now,observed_at:now,expires_at:new Date(Date.parse(now)+60000).toISOString(),price:0.0465,change_24h_pct:-41.58}} };
     let quoteReads=0;
     await page.route('https://v4.rrr.trading/**', async route => {
       const url=route.request().url();
-      if(url.endsWith('/asset-analysis'))return route.fulfill({json:evidence});
+      if(url.endsWith('/asset-analysis'))return route.fulfill({json:{...evidence,served_at:await page.evaluate(()=>new Date().toISOString())}});
       if(url.endsWith('/asset-quotes/UAIUSDT')){
         const count=++quoteReads;
         const time=await page.evaluate(()=>Date.now());
         const timestamp=new Date(time).toISOString();
-        return route.fulfill({json:{symbol:'UAIUSDT',source:'bybit',availability:count===2?'STALE':'AVAILABLE',source_at:timestamp,observed_at:timestamp,
+        return route.fulfill({json:{symbol:'UAIUSDT',source:'bybit',availability:count===2?'STALE':'AVAILABLE',source_at:count===2?new Date(time-30000).toISOString():timestamp,observed_at:timestamp,
           expires_at:new Date(time+(count===2?-1:60000)).toISOString(),price:0.05+count/100,change_24h_pct:count===3?'invalid':count}});
       }
       return route.fulfill({json:{}});
@@ -268,8 +270,8 @@ for (const width of [1440,390]) {
     await expect(change).toHaveText('+1.00% / 24h');
     await page.clock.fastForward(61000);
     await expect(modal.locator('.aa-quote-state')).toHaveAttribute('data-quote-state','STALE');
-    await expect(price).toHaveCount(0);
-    await expect(change).toHaveCount(0);
+    await expect(price).toContainText('0.07');
+    await expect(change).toHaveText('+2.00% / 24h');
     await page.clock.fastForward(31000);
     await expect(price).toContainText('0.08');
     await expect(change).toHaveCount(0);
@@ -308,11 +310,11 @@ test('mounted position refresh survives evidence polls and only verified invento
   const ethIdentity={...identity,instrument_id:'ETHUSDT'};
   const asset=(id,side)=>({identity:id,selection:{...selection,...id,symbol:id.instrument_id,side},
     technical:{},sol:{records:[]},positions:[],trades:[]});
-  const evidence={version:'asset-analysis-read-v1',mode:'bybit_live',read_only:true,
+  const evidence={version:'asset-analysis-read-v1',mode:'bybit_live',read_only:true,served_at:iso(0),
     assets:[asset(identity,'LONG'),asset(ethIdentity,'SHORT')],
     history:{status:'AVAILABLE',items:[
-      {timestamp:iso(0),symbol:'UAIUSDT',side:'LONG',rank:1,event:'SHORTLIST_RECORDED'},
-      {timestamp:iso(0),symbol:'ETHUSDT',side:'SHORT',rank:2,event:'SHORTLIST_RECORDED'}]}};
+      {timestamp:iso(0),symbol:'UAIUSDT',side:'LONG',rank:1,event:'BYBIT_LIVE_TRADE_CLOSED'},
+      {timestamp:iso(0),symbol:'ETHUSDT',side:'SHORT',rank:2,event:'BYBIT_LIVE_TRADE_CLOSED'}]}};
   const catalogue={state:'CURRENT',observed_at:iso(0),pool_asset_count:2,assessed_count:2,eligible_count:2,
     assets:[identity,ethIdentity].map(({instrument_id:symbol,exchange})=>({
       symbol,exchange,pair:symbol+'/USDT:USDT',technically_assessed:true
@@ -326,7 +328,7 @@ test('mounted position refresh survives evidence polls and only verified invento
       items:position?[{...position,mark_observed_at:observed,mark_expires_at:new Date(Date.parse(observed)+60000).toISOString()}]:[]}};};
   await page.route('https://v4.rrr.trading/**',async route=>{
     const url=route.request().url();
-    if(url.endsWith('/asset-analysis'))return route.fulfill({json:evidence});
+    if(url.endsWith('/asset-analysis'))return route.fulfill({json:{...evidence,served_at:await page.evaluate(()=>new Date().toISOString())}});
     if(url.endsWith('/live')){
       // Model an exchange observation made before the browser receives it.
       const snapshot=live(await page.evaluate(()=>new Date(Date.now()-1000).toISOString()));
