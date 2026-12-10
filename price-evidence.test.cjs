@@ -16,14 +16,15 @@ const {chromium}=require('@playwright/test');
   const row={...identity,symbol:'BTCUSDT',side:'LONG',rank:1,state:'CURRENT',observed_at:now,expires_at:end,provenance:{}};
   const shortlists=Object.fromEntries(['LONG','SHORT'].map(side=>[side,{state:'CURRENT',observed_at:now,expires_at:end,items:side==='LONG'?[row]:[]} ]));
   const universe={state:'CURRENT',observed_at:now,expires_at:end,pool_asset_count:1,assets:[{exchange:'bybit',symbol:'BTCUSDT',pair:'BTCUSDT/USDT:USDT'}]};
-  const asset={identity,selection:row,market:{...quote,ticker_health:'STALE',ticker_observed_at:quote.source_at,ticker_expires_at:quote.expires_at,frames:{}},technical:{},luna:{status:'NOT_ASSESSED',scope:'ASSET_SPECIFIC'},sol:{records:[{status:'AVAILABLE',decision:'NO_TRADE',timestamp:now,source:'saved_cycle',request_key:'fixture-original',reasoning:'Fixture',decision_input:input}]},positions:[],trades:[]};
+  const assessment={status:'OBSERVED',decision:'NO_TRADE',timestamp:now,source:'RETAINED_SOL_ENTRY_ASSESSMENT',request_key:'fixture-original',reasoning:'Verified BTC assessment',decision_input:input};
+  const asset={identity,selection:row,market:{...quote,ticker_health:'STALE',ticker_observed_at:quote.source_at,ticker_expires_at:quote.expires_at,frames:{}},technical:{},luna:{status:'NOT_ASSESSED',scope:'ASSET_SPECIFIC'},sol:{status:'AVAILABLE',records:[assessment]},positions:[],trades:[]};
   const payload={version:'asset-analysis-read-v1',mode:'bybit_live',read_only:true,availability:'AVAILABLE',served_at:now,shortlists,trading_universe:universe,assets:[asset],market_prices:{BTCUSDT:quote},canonical_observations:{market_context:{market:{assets:{BTCUSDT:quote}}}},history:{items:[]}};
   const live={version:'live-read-api-v1',mode:'bybit_live',served_at:now,market_prices:{BTCUSDT:quote},open_positions:{availability:'AVAILABLE',items:[]},completed_trades:{availability:'AVAILABLE',items:[]},overview:{trading_universe:universe,interpretation:{market:{assets:{BTCUSDT:quote}}}}};
-  let signalQuoteStarted,releaseQuote;const quoteStarted=new Promise(resolve=>signalQuoteStarted=resolve);
+  let signalQuoteStarted,releaseQuote,analysisReply=payload;const quoteStarted=new Promise(resolve=>signalQuoteStarted=resolve);
   await page.exposeFunction('__releaseQuote',()=>releaseQuote?.());
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());if(url.pathname==='/radio-navigation.js')return route.fulfill({body:'// Isolated Analysis fixture; shell is covered separately.'});if(url.hostname==='127.0.0.1')return route.continue();if(url.hostname==='v4.rrr.trading'){
-    if(url.pathname==='/v4/asset-analysis')return route.fulfill({json:payload});
+    if(url.pathname==='/v4/asset-analysis')return analysisReply?route.fulfill({json:analysisReply}):route.fulfill({status:503,json:{}});
     if(url.pathname==='/v4/live')return route.fulfill({json:live});
     if(url.pathname.startsWith('/v4/asset-candles/')||url.pathname.startsWith('/v4/open-positions'))return route.fulfill({status:503,json:{}});
     if(url.pathname==='/v4/asset-quotes/BTCUSDT'){signalQuoteStarted();await new Promise(resolve=>releaseQuote=resolve);return route.fulfill({json:{...quote,availability:'AVAILABLE',price:104.5,source_at:new Date(Date.now()+1).toISOString(),observed_at:new Date(Date.now()+1).toISOString(),expires_at:new Date(Date.now()+120000).toISOString(),mark_price:104.4}});}
@@ -55,6 +56,34 @@ const {chromium}=require('@playwright/test');
   assert.equal(await page.locator('.aa-header-quote [data-quote-state]').count(),0,'same-asset refresh completes instead of leaving a REFRESHING marker');
   assert(!external.some(u=>u.includes('/paper')),'price evidence does not depend on the legacy paper endpoint');
   assert(!external.some(u=>u.includes('/tickers')),'Overview must not fetch separate exchange tickers');
+  await page.getByRole('tab',{name:'AI Decisions',exact:true}).click();
+  const card=panel.locator('.aa-decision-card');
+  const refresh=async reply=>{analysisReply=reply;await page.evaluate(()=>window.__assetEvidenceRefresh());};
+  const at=offset=>new Date(Date.parse(now)+offset).toISOString();
+  const thin={...asset,selection:{...row,side:'OPEN'},market:null,positions_status:'UNAVAILABLE',sol:undefined};
+  const ethIdentity={...identity,instrument_id:'ETHUSDT'};
+  const eth={...thin,identity:ethIdentity,selection:{...ethIdentity,symbol:'ETHUSDT',side:'UNSELECTED'},
+    sol:{status:'AVAILABLE',records:[{...assessment,request_key:'eth',reasoning:'Verified ETH assessment'}]}};
+  const reply=(offset,assets)=>({...payload,served_at:at(offset),assets,market_prices:{},trading_universe:{state:'UNAVAILABLE'}});
+  for(const response of [reply(1,[thin,eth]),reply(2,[{...thin,sol:{status:'PARTIAL',records:[]}},eth]),
+    reply(3,[{...thin,sol:{status:'STALE',records:[{...assessment,timestamp:at(3),reasoning:'Stale replacement'}]}},eth]),
+    reply(4,[eth]),null]){
+    await refresh(response);
+    assert.match(await card.innerText(),/Verified BTC assessment/);
+    assert.match(await card.innerText(),/Retained .* assessment/);
+  }
+  const recovered={...thin,sol:{status:'AVAILABLE',records:[{...assessment,timestamp:at(5),request_key:'recovery',reasoning:'Recovered BTC assessment'},
+    {...assessment,timestamp:at(6),source:'RESEARCH_TERMINAL',reasoning:'Terminal summary'}]}};
+  await refresh(reply(6,[recovered,eth]));
+  assert.match(await card.innerText(),/Recovered BTC assessment/);
+  await refresh(reply(2,[asset,eth]));
+  assert.match(await card.innerText(),/Recovered BTC assessment/);
+  analysisReply=reply(7,[recovered,eth]);
+  await page.locator('#asset-analysis-refresh').click();
+  await page.locator('[data-asset="bybit:ETHUSDT:linear_perpetual"]').click();
+  await page.getByRole('tab',{name:'AI Decisions',exact:true}).click();
+  assert.match(await card.innerText(),/Verified ETH assessment/);
+  assert.doesNotMatch(await panel.innerText(),/Recovered BTC assessment/);
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(__dirname,'.runtime/price-evidence-mobile.png')});
   assert.deepEqual(errors,[]);console.log('PASS: verified last-traded quote refresh, full Bybit identity, separate mark-price label, same-asset refresh completion, and price independence from candles/positions.');
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

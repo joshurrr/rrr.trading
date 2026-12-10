@@ -16,6 +16,36 @@ const unverified=validate({version:'live-read-api-v1',mode:'bybit_live',served_a
   open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:false,items:[livePosition]},
   completed_trades:{availability:'UNAVAILABLE',items:[]}});
 assert.equal(unverified.data.open_positions.items.length,0,'unverified position row is not accepted as inventory');
+{
+  const cache=new Cache(()=>now);
+  const opened=iso(now-60000),original={source:'BYBIT_LIVE',decision:'HOLD',evaluated_at:iso(now-30000),
+    fresh_until:iso(now+1000),reasoning:'Verified BTC review'};
+  const row={...livePosition,entered_at:opened};
+  const reply=(offset,items,availability='AVAILABLE')=>({
+    version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now+offset),
+    open_positions:{availability,verified_inventory:availability==='AVAILABLE',items},completed_trades:{items:[]}
+  });
+  const current=()=>cache.display().data.open_positions.items[0]?.sol_review;
+  assert(cache.accept(reply(0,[{...row,sol_review:original}])));
+  for(const [offset,items] of [[2000,[]],[3000,[{...row,sol_review:null}]],[4000,[{...row,sol_review:{
+    source:'BYBIT_LIVE',latest_attempt:{status:'FAILED',at:iso(now+4000)}}}]]]){
+    assert(cache.accept(reply(offset,items,'PARTIAL')));
+    if(items.length){
+      assert.equal(current().reasoning,original.reasoning);
+      assert.equal(current().fresh_until,original.fresh_until);
+      assert.equal(current().retained,true);
+    }
+  }
+  assert.equal(current().latest_attempt.status,'FAILED');
+  const recovery={...original,decision:'PROTECT',evaluated_at:iso(now+5000),fresh_until:iso(now+30000)};
+  assert(cache.accept(reply(5000,[{...row,quantity:'3',sol_review:recovery}])));
+  assert.equal(current().decision,'PROTECT');
+  assert.equal(cache.accept(reply(4500,[{...row,sol_review:original}])),false);
+  assert.equal(current().decision,'PROTECT');
+  const eth={...row,symbol:'ETHUSDT',identity:{...row.identity,instrument_id:'ETHUSDT'}};
+  assert(cache.accept(reply(6000,[eth])));
+  assert.equal(current(),undefined);
+}
 let lastServerAt=now-1;
 function advance(snapshot,ms=1){lastServerAt=Math.max(lastServerAt,Date.parse(snapshot.served_at))+ms;snapshot.served_at=iso(lastServerAt);return snapshot;}
 const cache=new Cache(()=>now),good=fixture();

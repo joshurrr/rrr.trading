@@ -96,7 +96,7 @@
     const wallet=walletView(data.wallet,served),positions=positionsView(data.open_positions,served),trades=tradesView(data.completed_trades,served,wallet.data);
     return {data:{...data,wallet:wallet.data,open_positions:positions.data,completed_trades:trades.data},sections:{wallet:wallet.state,open_positions:positions.state,completed_trades:trades.state},served,source:stamp(wallet.data.as_of),revision:Number.isInteger(wallet.data.revision)?wallet.data.revision:null};
   }  class Cache {
-    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;this.liveInventoryAt=null;}
+    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;this.liveInventoryAt=null;this.liveReviews=new Map();}
     accept(data,diagnostics={}) {
       const now=this.clock(),result=validate(data),previous=this.highWater;
       if(result.fatal){this.fail({state:'VALIDATION_FAILED',reason:result.fatal,...diagnostics,response_snapshot_timestamp:data?.served_at||null,response_generation:data?.wallet?.revision??null,response_correlation_id:data?.snapshot?.request_id||diagnostics.correlation_id||null});return false;}
@@ -113,8 +113,8 @@
           this.liveInventoryAt=at;
         }
       }
-      // Review history can advance independently of the account revision. Keep
-      // a newer recorded decision for the SAME position through partial reads.
+      const live=result.data.mode==='bybit_live';
+      const reviewKeys=new Set();
       for(const row of result.data.open_positions.items){
         const prior=this.saved?.mode===result.data.mode&&
           (this.saved?.portfolio_id??this.saved?.mode)===(result.data.portfolio_id??result.data.mode)&&
@@ -128,6 +128,34 @@
             last_known_unrealized_pnl:prior.unrealized_pnl??prior.last_known_unrealized_pnl,
             mark_observed_at:prior.mark_observed_at,mark_expires_at:prior.mark_expires_at});
         }
+        if(live){
+          // A ledger ID and opening timestamp bind a review across valuation changes.
+          const bound=row.id&&stamp(row.entered_at)!==null&&row.exchange==='bybit'&&
+            row.instrument_type==='linear_perpetual';
+          const key=bound?JSON.stringify([result.data.portfolio_id,row.exchange,row.instrument_type,
+            row.symbol,row.side,row.id,row.entered_at]):null;
+          if(key)reviewKeys.add(key);
+          const incoming=row.sol_review, saved=key?this.liveReviews.get(key):null;
+          const at=stamp(incoming?.reviewed_at)??stamp(incoming?.evaluated_at);
+          const available=incoming?.source==='BYBIT_LIVE'&&['HOLD','PROTECT','REDUCE','EXIT'].includes(incoming.decision)
+            &&at!==null&&at<=result.served&&(!bound||at>=stamp(row.entered_at));
+          const stale=incoming?.retained===true||incoming?.freshness==='STALE'||
+            ['PARTIAL','STALE','UNAVAILABLE'].includes(incoming?.availability);
+          if(available&&(!saved||!stale&&at>saved.at)){
+            if(key){
+              this.liveReviews.set(key,{at,review:structuredClone(incoming)});
+              if(this.liveReviews.size>1000)this.liveReviews.delete(this.liveReviews.keys().next().value);
+            }
+          }else if(saved){
+            row.sol_review={...structuredClone(saved.review),retained:!available||at!==saved.at||
+              stale,latest_attempt:incoming?.source==='BYBIT_LIVE'&&
+                (stamp(incoming.latest_attempt?.at)??-Infinity)>=(stamp(saved.review.latest_attempt?.at)??-Infinity)?
+                incoming.latest_attempt??saved.review.latest_attempt:saved.review.latest_attempt};
+          }else if(incoming&&!available&&incoming.decision){
+            row.sol_review=null;
+          }
+          continue;
+        }
         const bybitReview=review=>review?.source==='BYBIT_LIVE'||review?.latest_attempt?.review_owner==='BYBIT_LIVE';
         const sameReviewOwner=bybitReview(prior?.sol_review)===bybitReview(row.sol_review);
         const oldAt=stamp(prior?.sol_review?.reviewed_at),newAt=stamp(row.sol_review?.reviewed_at);
@@ -139,6 +167,11 @@
         if(sameReviewOwner&&oldAttempt!==null&&(newAttempt===null||newAttempt<oldAttempt)){
           row.sol_review={...row.sol_review,latest_attempt:structuredClone(prior.sol_review.latest_attempt)};
         }
+      }
+      const inventory=result.data.open_positions;
+      if(live&&inventory.verified_inventory===true&&inventory.availability==='AVAILABLE'
+          &&(!inventory.inventory_availability||inventory.inventory_availability==='AVAILABLE')){
+        for(const key of this.liveReviews.keys())if(!reviewKeys.has(key))this.liveReviews.delete(key);
       }
       this.saved=structuredClone(result.data);this.sections=result.sections;this.lastSuccess=now;this.lastSuccessWall=new Date().toISOString();this.serverTime=result.served;this.error=null;
       if(this.saved.open_positions.availability!=='UNAVAILABLE')this.lastInventory={at:now,mode:this.saved.mode,positions:this.saved.open_positions};

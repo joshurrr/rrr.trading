@@ -283,7 +283,7 @@
         stamp(review?.evaluated_at)!==null?review.evaluated_at:null;
       const receiptAt=stamp(protection.last_successful_review_at)!==null?protection.last_successful_review_at:null;
       const bybitOwned=review?.source==='BYBIT_LIVE'||review?.latest_attempt?.review_owner==='BYBIT_LIVE';
-      const useReceipt=!bybitOwned&&(reviewDecision===null||reviewAt===null)&&receiptDecision!==null&&receiptAt!==null&&
+      const useReceipt=!live&&!bybitOwned&&(reviewDecision===null||reviewAt===null)&&receiptDecision!==null&&receiptAt!==null&&
         (reviewDecision===null||reviewDecision===receiptDecision);
       const decision=reviewDecision??(useReceipt?receiptDecision:null);
       const reviewedAt=reviewAt??(useReceipt?receiptAt:null);
@@ -292,15 +292,17 @@
         NOT_REQUESTED:'no adjustment requested',EXECUTED:'executed',SUPERSEDED_BY_PROTECTION:'superseded by protection'}[executionResult] || 'execution not recorded';
       const stop=value=>number(value)===null?'UNKNOWN':price(value);
       const reviewedMs=stamp(reviewedAt),enteredMs=stamp(p.entered_at);
-      const recordedReview=decision!==null&&reviewedMs!==null&&enteredMs!==null&&reviewedMs<=sourceNow()&&reviewedMs>=enteredMs;
-      const freshness=review?.freshness==='STALE'||expired(review?.fresh_until)?'STALE':review?.freshness==='CURRENT'?'CURRENT':'RECORDED';
+      const recordedReview=decision!==null&&reviewedMs!==null&&reviewedMs<=sourceNow()&&
+        (enteredMs!==null?reviewedMs>=enteredMs:live&&review?.source==='BYBIT_LIVE');
+      const freshness=review?.retained||review?.freshness==='STALE'||expired(review?.fresh_until)||diagnostics.display==='RETAINED'
+        ?'STALE':review?.freshness==='CURRENT'?'CURRENT':'RECORDED';
       const attempt=review?.latest_attempt?.status;
       const failedAttempt=['FAILED','BLOCKED','UNAVAILABLE'].includes(attempt);
       const missing=failedAttempt?'REVIEW FAILED':'AWAITING REVIEW';
       const bybitDecision=decision==='EXIT'?'EXIT ADVISED':
         decision==='PROTECT'&&executionResult==='STOP_ADJUSTED'?'STOP UPDATED':decision;
-      const label=bybitOwned?(failedAttempt?'REVIEW FAILED':recordedReview?
-        bybitDecision+(freshness==='STALE'?' · LAST REVIEW':''):'BYBIT REVIEW PENDING'):
+      const label=bybitOwned?(recordedReview?
+        bybitDecision+(freshness!=='CURRENT'?' · LAST REVIEW':''):failedAttempt?'REVIEW FAILED':'BYBIT REVIEW PENDING'):
         failedAttempt?'REVIEW FAILED':recordedReview&&freshness==='STALE'?'LAST REVIEW · '+decision:
         recordedReview?decision:attempt?missing:'NOT REVIEWED';
       const ai=el('span',p.position_type==='BYBIT_LIVE'&&!recordedReview?

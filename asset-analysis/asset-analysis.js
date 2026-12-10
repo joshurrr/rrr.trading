@@ -1,7 +1,37 @@
 "use strict";
 // Read-only saved Bybit Live evidence. No collection or AI requests.
 (() => {
-  let cachedEvidence=null, pendingEvidence=null, cachedAt=0;
+  let cachedEvidence=null, pendingEvidence=null, cachedAt=0, evidenceAt=-Infinity;
+  const savedAssessments=new Map();
+  const instrumentKey=id=>[id.exchange,id.instrument_id,id.instrument_type].join(':');
+
+  function retainAssessments(asset, servedAt, available) {
+    const key=instrumentKey(asset.identity), prior=savedAssessments.get(key);
+    function merge(incoming, saved, decisions, sources, limit) {
+      const records=new Map();
+      const recordKey=row=>JSON.stringify([Date.parse(row.timestamp),row.decision,row.position_id||null]);
+      for(const row of saved||[])records.set(recordKey(row),row);
+      if(available&&Array.isArray(incoming))for(const row of incoming){
+        const at=Date.parse(row?.timestamp);
+        if(!Number.isFinite(at)||at>servedAt||!decisions.includes(row.decision)||!sources.includes(row.source)
+          ||['PARTIAL','STALE','UNAVAILABLE','FAILED','DEFERRED','INTELLIGENCE_NOT_READY'].includes(row.status))continue;
+        const key=recordKey(row);
+        if(!records.has(key)||(!records.get(key).reasoning&&row.reasoning))records.set(key,row);
+      }
+      return [...records.values()].sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp)).slice(0,limit);
+    }
+    const records=merge(asset.sol?.status==='AVAILABLE'?asset.sol.records:[],prior?.sol.records,
+      ['LONG','SHORT','NO_TRADE'],['RETAINED_SOL_ENTRY_ASSESSMENT','LATEST_SOL_ENTRY_WINDOW','BYBIT_LIVE_POSITION_LEDGER'],1000);
+    const reviews=merge(asset.position_reviews,prior?.position_reviews,['HOLD','PROTECT','REDUCE','EXIT'],['BYBIT_LIVE'],1000);
+    const result={...asset,sol:{...asset.sol,status:records.length?'RETAINED':'UNAVAILABLE',records},position_reviews:reviews};
+    if(records.length||reviews.length){
+      savedAssessments.delete(key);
+      savedAssessments.set(key,{identity:asset.identity,selection:{...asset.selection,side:'UNSELECTED'},
+        sol:result.sol,position_reviews:reviews,positions:[],trades:[],assessment_only:true});
+      if(savedAssessments.size>100)savedAssessments.delete(savedAssessments.keys().next().value);
+    }
+    return result;
+  }
   function create(root, banner = root.querySelector(".aa-identity-banner"), idPrefix = "") {
   const API = 'https://v4.rrr.trading/v4/';
   const $ = id => root.querySelector('#' + idPrefix + 'asset-analysis-' + id);
@@ -68,7 +98,7 @@
   const pairs = (entries, cls='aa-fields') => { const dl=node('dl',undefined,cls); entries.forEach(([k,v])=>{const d=node('div');d.append(node('dt',k),node('dd',value(v)));dl.append(d);});return dl; };
   const section = (title, ...content) => {const s=node('section',undefined,'aa-section');s.append(node('h3',title),...content);return s;};
   const list = values => {const ul=node('ul');const items=array(values);(items.length?items:['NOT_RECORDED']).forEach(v=>ul.append(node('li',value(v))));return ul;};
-  const key = a => [a.identity.exchange,a.identity.instrument_id,a.identity.instrument_type,a.selection.side].join(':');
+  const key = a => instrumentKey(a.identity);
   const badge = (text, state=text) => node('span',text,tone(state));
   const news = a => a.luna?.status || 'NOT_RECORDED';
   const sol = a => a.sol?.current?.decision || a.sol?.status || 'NOT_RECORDED';
@@ -121,9 +151,8 @@
       history:{status:historyItems.length?'AVAILABLE':'UNAVAILABLE',items:historyItems.slice(0,30),limit:30,
         scope:'BYBIT_LIVE_CLOSED_TRADES',explanation:'Historical trade records come from the reconciled Bybit Live ledger.'},fallback:true};
   }
-  function includeUniverse(response, live) {
-    const contract=live?.version==='live-read-api-v1'&&live.mode==='bybit_live';
-    const universe=response.trading_universe || (contract ? live.overview?.trading_universe || live.overview?.research?.catalogue : null);
+  function includeUniverse(response) {
+    const universe=response.trading_universe;
     const known=['CURRENT','STALE'].includes(universe?.state)&&Array.isArray(universe.assets)
       && Number.isFinite(asTime(universe.observed_at))&&asTime(universe.observed_at)<=Date.now()
       && universe.assets.length<=100&&universe.pool_asset_count===universe.assets.length
@@ -177,8 +206,10 @@
       head.append(logo,node('strong',symbol,'aa-card-symbol'),node('span',member?'TRADING ASSET':historical?'HISTORICAL':'MEMBERSHIP UNAVAILABLE','aa-direction '+tone(row.side)));
       const alignment=node('span',undefined,'aa-alignments');frames.forEach(tf=>{const item=node('span');item.append(node('strong',tf),badge(direction(a.technical?.[tf]||a.market_frames?.[tf])));alignment.append(item);});
       const assessed=object(a.selection_assessment);
-      const activity=array(a.positions).length?'OPEN BYBIT LIVE POSITION':historical?'HISTORICAL BYBIT LIVE TRADE':unselected?'MARKET CARD':'BYBIT LIVE';
-      const description=array(a.positions).length?'Current reconciled live position':historical?'Historical reconciled live trade':'Saved Bybit market context';
+      const activity=array(a.positions).length?'OPEN BYBIT LIVE POSITION':historical?'HISTORICAL BYBIT LIVE TRADE':
+        a.assessment_only?'RETAINED SOL ASSESSMENT':unselected?'MARKET CARD':'BYBIT LIVE';
+      const description=array(a.positions).length?'Current reconciled live position':historical?'Historical reconciled live trade':
+        a.assessment_only?'Saved assessment history':'Saved Bybit market context';
       card.append(head,node('span',activity,'aa-rank'),node('span',description,'aa-technical'),alignment);
       const latestActivity=historical?([...array(a.sol?.records),...array(a.position_reviews)].sort((x,y)=>asTime(y.timestamp)-asTime(x.timestamp))[0]?.decision||'HISTORICAL_ACTIVITY'):sol(a);
       if(member)card.append(pairs([['Saved price',a.market.price===null||a.market.price===undefined?'UNAVAILABLE':a.market.price+' USDT'],['Universe status',freshness(data.trading_universe)]],'aa-card-evidence'));
@@ -575,7 +606,7 @@
         card.append(node('div',undefined,'aa-decision-heading'));
         card.firstChild.append(badge(decisionName(latest)||'UNKNOWN',decisionName(latest)),node('span',typeName(latest),'aa-type-badge'));
         const stamp=node('time',time(latest.timestamp),'aa-sol-timestamp');stamp.dateTime=latest.timestamp;card.append(stamp);
-        if(a.historical_only)card.append(node('p','Historical assessment','aa-note'));
+        card.append(node('p','Retained SOL assessment · recorded at the time shown','aa-note'));
         const directions=node('div',undefined,'aa-sol-directions'),saved=object(object(latest.decision_input).snapshot).evidence;
         ['5m','15m','1h','4h'].forEach(tf=>{const evidence=object(object(saved)['technical.'+tf]),dir=object(evidence.data).direction,arrow={UP:'\u2191',BULLISH:'\u2191',DOWN:'\u2193',BEARISH:'\u2193',FLAT:'\u2192',NEUTRAL:'\u2192',MIXED:'\u2194'}[dir];if(arrow){const indicator=node('span',`${tf} ${arrow} ${dir}`,tone(dir));indicator.title='Recorded decision-time direction - '+value(evidence.state);directions.append(indicator);}});
         if(directions.childElementCount)card.append(directions);
@@ -638,13 +669,26 @@
     if(pendingEvidence)return pendingEvidence;
     if(!force&&cachedEvidence&&!cachedEvidence.fallback&&Date.now()-cachedAt<30000)return cachedEvidence;
     pendingEvidence=(async()=>{
-      const livePromise=includeLive?fetchJson('live').catch(()=>null):Promise.resolve(null);
       let response;
       try {response=await fetchJson('asset-analysis');if(response.version!=='asset-analysis-read-v1'||response.mode!=='bybit_live'||response.read_only!==true)throw Error('Invalid evidence contract');}
-      catch {response=fallback(await livePromise);}
+      catch {
+        if(cachedEvidence)return cachedEvidence;
+        if(!includeLive)throw Error('Saved analysis unavailable');
+        response=fallback(await fetchJson('live'));
+      }
+      const servedAt=asTime(response.served_at);
+      if(!Number.isFinite(servedAt)||(!response.fallback&&servedAt<evidenceAt)){
+        if(cachedEvidence)return cachedEvidence;
+        throw Error('Invalid evidence timestamp');
+      }
       response.assets=array(response.assets).filter(validIdentity);
-      const liveFeed=includeUniverse(response,null).universe_known?null:await livePromise;
-      cachedEvidence=includeSavedIntelligence(includeUniverse(response,liveFeed));cachedAt=Date.now();return cachedEvidence;
+      const next=includeSavedIntelligence(includeUniverse(response));
+      next.assets=next.assets.map(asset=>retainAssessments(asset,servedAt,!response.fallback));
+      for(const [key,asset] of savedAssessments){
+        if(!next.assets.some(row=>instrumentKey(row.identity)===key))next.assets.push(asset);
+      }
+      if(!response.fallback)evidenceAt=servedAt;
+      cachedEvidence=next;cachedAt=Date.now();return cachedEvidence;
     })();
     try{return await pendingEvidence;}finally{pendingEvidence=null;}
   }
@@ -661,12 +705,11 @@
       }
       return;
     }
-    const requested={...selected.identity}, side=selected.selection.side, version=requestVersion;
+    const requested=key(selected), version=requestVersion;
     try {
       const refreshed=await readEvidence(true,{includeLive:false});
-      if(version!==requestVersion||!selected||panel.hidden)return;
-      const next=refreshed.assets.find(a=>a.selection.side===side
-        &&['exchange','instrument_id','instrument_type'].every(k=>a.identity?.[k]===requested[k]));
+      if(version!==requestVersion||!selected||panel.hidden||key(selected)!==requested)return;
+      const next=refreshed.assets.find(a=>key(a)===requested);
       if(!next)return;
       data=refreshed;selected=next;
       if(activeTab===0){refreshOverviewResearch(next);updateQuoteDisplay(savedQuote(next.identity.instrument_id));return;}
