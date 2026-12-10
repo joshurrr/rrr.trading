@@ -4,64 +4,54 @@ const server=http.createServer((req,res)=>{let file=path.join(__dirname,new URL(
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,channel:'msedge'});
  try{
- const page=await browser.newPage(),errors=[],methods=[];
- page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/radio-navigation.js*',r=>r.fulfill({contentType:'application/javascript',body:''}));
- await page.route('https://stream.radiorrr.com/**',r=>r.abort());
- await page.route('https://api.rrr.trading/**',r=>{methods.push(r.request().method());return r.fulfill({status:503,json:{}});});
- await page.goto(`http://127.0.0.1:${server.address().port}/`);
- await page.waitForSelector('#homepage-trade-history',{state:'attached'});
- await page.waitForLoadState('networkidle');
- await page.evaluate(()=>{document.documentElement.classList.remove('v3-required');document.querySelector('main').hidden=false;window.RRRGeneration={...window.RRRGeneration,acceptsRun:()=>true};});
- const panel=page.locator('#homepage-trade-history'),summary=panel.locator(':scope>summary');
- assert.equal(await page.locator('#order-attempts').count(),0);
- assert.equal(await page.locator('#all-candidate-decisions, #candidate-progress-list').count(),0);
- assert.equal(await panel.evaluate(n=>n.open),false);
- const send=async(mode='normal')=>page.evaluate(mode=>{
-  const now=Date.now(),iso=ms=>new Date(ms).toISOString(),start=iso(now-3*86400000),run_id='fixture';
-  const trade=(id,closed)=>({id,pair:'BTC/USDT:USDT',direction:'LONG',open_date:iso(now-2*86400000),close_date:iso(closed),open_rate:100,close_rate:101,profit_abs:id===1?-1:2,exit_reason:id===1?'trend_break':'trailing_stop_loss'});
-  const metadata={run_id,started_at:start,mode:'PAPER',stale:mode==='stale',last_run:iso(now)};
-  const reports=Object.fromEntries(['short','medium','long'].map(k=>[k,{available:true,run_id,started_at:start,observed_at:iso(now),portfolio:{closed_trades:4},open_trades:[],history:[trade(1,now-1000),trade(2,now-2000),trade(3,now-86400000),trade(4,now-86400001)]}]));
-  if(mode==='many'){reports.short.history=Array.from({length:60},(_,i)=>trade(i+1,now-1000-i*1000));reports.short.portfolio.closed_trades=60;}
-  if(mode==='partial')reports.medium=null;
-  if(mode==='empty')for(const r of Object.values(reports)){r.history=[];r.portfolio.closed_trades=0;}
-  if(mode==='wrong')reports.short.run_id='wrong';
-  if(mode==='malformed')reports.short.history[0].close_date='bad';
-  if(mode==='safe')reports.short.history[0].direction='<img src=x onerror="window.BAD=1">';
-  if(mode==='reasons')reports.short.history=Array.from({length:13},(_,i)=>({...trade(i+1,now-1000-i*1000),exit_reason:['roi','trend_break','trailing_stop_loss','stop_loss','exit_signal','force_exit','emergency_exit','stoploss_on_exchange','liquidation',null,'','custom_exit','<img src=x onerror="window.BAD=1">'][i]})),reports.short.portfolio.closed_trades=13;
-  if(mode==='duplicate')reports.short.history.push(reports.short.history[0]);
-  if(mode==='future')reports.short.observed_at=iso(now+60000);
-  if(mode==='failed')for(const k of Object.keys(reports))reports[k]=null;
-  window.dispatchEvent(new CustomEvent('rrr-order-evidence',{detail:{metadata,reports}}));
- },mode);
- await send();assert.equal(await panel.locator('article').count(),6);assert.equal(await panel.evaluate(n=>n.open),false);
- await summary.focus();await page.keyboard.press('Enter');assert.equal(await panel.evaluate(n=>n.open),true);
- assert.match(await panel.innerText(),/Realized P\/L/i);assert.equal(await panel.locator('[data-tone=down]').count(),3);
- assert.deepEqual(await panel.locator('[data-bot="15m"] .trade-exit-badge').allTextContents(),['Trend Break','Trailing Stop'],'same asset retains its own trade reason');
- assert.equal(await panel.locator('[data-bot="15m"][data-trade-id="1"] .trade-exit-badge').getAttribute('data-mechanism'),'amber','mechanism independent of negative P/L');
- await send('reasons');
- assert.deepEqual(await panel.locator('[data-bot="15m"] .trade-exit-badge').allTextContents(),['Profit Target','Trend Break','Trailing Stop','Stop Loss','Exit Signal','Manual Exit','Emergency Exit','Exchange Stop Loss','Liquidation','Not recorded','Not recorded','custom_exit','<img src=x onerror="window.BAD=1">']);
- assert.equal(await panel.locator('img').count(),0);assert.equal(await page.evaluate(()=>window.BAD),undefined);
- const badge=panel.locator('.trade-exit-badge').first();await badge.focus();assert(await badge.evaluate(n=>n===document.activeElement));assert(await badge.getAttribute('title'));
- await send('duplicate');assert.equal(await panel.locator('article').count(),6);
- await send('many');assert.equal(await panel.locator('article').count(),64,'no artificial 50-record cutoff');
- for(const mode of ['partial','wrong','malformed','future']){await send(mode);assert.match(await panel.innerText(),/Partial coverage/);assert.equal(await panel.locator('article').count(),4);}
- for(const mode of ['stale','failed']){await send(mode);assert.match(await panel.innerText(),/Trade history unavailable/);assert.equal(await panel.locator('article').count(),0);}
- await send('empty');assert.match(await panel.innerText(),/No completed trades in the last 24 hours/);
- await send('safe');assert.equal(await panel.locator('img').count(),0);assert.equal(await page.evaluate(()=>window.BAD),undefined);
- await send();assert.equal(await panel.evaluate(n=>n.open),true,'refresh retains disclosure');
- fs.mkdirSync('.runtime/trade-history',{recursive:true});
- for(const width of [320,375,768,1440]){
-  await page.setViewportSize({width,height:1000});
-  const sizes=await panel.evaluate(p=>({panel:p.clientWidth,rows:[...p.querySelectorAll('article')].map(n=>({width:n.getBoundingClientRect().width,scroll:n.scrollWidth,client:n.clientWidth,top:n.getBoundingClientRect().top}))}));
-  assert(sizes.rows.every(r=>Math.abs(r.width-sizes.panel)<2&&r.scroll<=r.client+1),'full width, no row overflow '+width);
-  assert(sizes.rows.every((r,i)=>!i||r.top>sizes.rows[i-1].top),'one trade per row');
-  await panel.screenshot({path:`.runtime/trade-history/expanded-${width}.png`});
-  await summary.click();assert.equal(await panel.evaluate(n=>n.open),false);assert((await panel.boundingBox()).height<80);
-  await panel.screenshot({path:`.runtime/trade-history/collapsed-${width}.png`});await summary.click();
- }
- await summary.focus();await page.keyboard.press('Space');assert.equal(await panel.evaluate(n=>n.open),false);
- assert.deepEqual(errors,[]);assert(methods.every(m=>m==='GET'));
- console.log('PASS collapsed/keyboard/refresh, all three reports, 24h boundary, no row cutoff, partial/stale/unavailable/empty/invalid/run/future/duplicate/safe-text, full-width rows at 320/375/768/1440, GET-only');
+  const page=await browser.newPage(),errors=[],methods=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/radio-navigation.js*',r=>r.fulfill({contentType:'application/javascript',body:''}));
+  await page.route('https://stream.radiorrr.com/**',r=>r.abort());
+  await page.route('https://v4.rrr.trading/**',r=>{methods.push(r.request().method());return r.fulfill({status:503,json:{}});});
+  await page.route('https://api.rrr.trading/**',r=>{methods.push(r.request().method());return r.fulfill({status:503,json:{}});});
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const panel=page.locator('#home-closed-trades'),body=panel.locator('#home-closed-trades-body');
+  await panel.waitFor({state:'attached'});await page.waitForLoadState('networkidle');
+  await page.evaluate(()=>{document.documentElement.classList.remove('v3-required');document.querySelector('main').hidden=false;});
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString();
+  const trade=(id,net,closed)=>({id,symbol:'BTCUSDT',exchange:'bybit',instrument_type:'linear_perpetual',
+    identity:{exchange:'bybit',instrument_id:'BTCUSDT',instrument_type:'linear_perpetual'},side:'LONG',
+    entered_at:iso(now-3600000),closed_at:iso(closed),entry_price:100,exit_price:101,
+    realized_pnl:net+1,net_pnl:net,entry_fee:.2,exit_fee:.3,exit_reason:id===1?'TAKE_PROFIT':'MANUAL_EXIT'});
+  const snapshot=(served,asOf,mode='complete')=>{
+    const partial=mode==='partial',empty=mode==='empty';
+    const rows=mode==='complete'?[trade(1,-1,now-1000),trade(2,2,now-2000)]:[];
+    return {version:'live-read-api-v1',mode:'bybit_live',served_at:iso(served),wallet:{availability:'UNAVAILABLE'},
+      open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,
+        as_of:iso(asOf),expires_at:iso(asOf+60000),items:[]},
+      completed_trades:{availability:partial?'PARTIAL':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),
+        truncated:partial,items:rows,performance:{as_of:iso(asOf),expires_at:iso(asOf+60000),
+          statistics:{availability:partial?'UNAVAILABLE':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),
+            count_24h:empty?0:2,wins_24h:empty?0:1,net_pnl_24h:empty?'0':'1'},
+          fees:{availability:partial?'UNAVAILABLE':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),execution_fees_24h:empty?'0':'.5'}}}};
+  };
+  const send=data=>page.evaluate(data=>window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})),data);
+  await send(snapshot(now,now));
+  assert.equal(await body.locator('tr').count(),2);
+  assert.match(await page.locator('#home-closed-summary').innerText(),/Trades Closed: 2 \| Net P\/L: \+1\.00 USDT/);
+  const firstRow=body.locator('tr').nth(0);
+  assert.equal(await firstRow.locator('td').nth(0).innerText(),'BTCUSDT');
+  assert.equal(await firstRow.locator('td').nth(2).innerText(),'100');
+  assert.match(await firstRow.locator('td').nth(5).innerText(),/^59m$/);
+  assert.equal(await firstRow.locator('td').nth(7).innerText(),'-1.00 USDT');
+  assert.equal(await firstRow.locator('td').nth(8).innerText(),'Take Profit');
+  assert.equal(await body.locator('tr').nth(1).locator('td').nth(8).innerText(),'Manual Exit');
+
+  await send(snapshot(now+1000,now+1000,'partial'));
+  assert.equal(await body.locator('tr').count(),2,'partial response retains last verified history rows');
+  assert.match(await page.locator('#home-closed-trades-state').innerText(),/History STALE · Last verified ledger statistics/);
+
+  await send(snapshot(now+2000,now+2000,'empty'));
+  assert.equal(await body.locator('tr').count(),1,'verified empty history renders the explicit empty state row');
+  assert.match(await body.innerText(),/No trades closed in the last 24 hours/);
+  assert.match(await page.locator('#home-closed-summary').innerText(),/Trades Closed: 0 \| Net P\/L: 0\.00 USDT/);
+  assert.deepEqual(errors,[]);assert(methods.every(method=>method==='GET'));
+  console.log('PASS Bybit closed-trade table, partial-history retention, verified empty history and GET-only page requests');
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

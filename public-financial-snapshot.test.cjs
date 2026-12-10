@@ -85,6 +85,15 @@ assert(liveCache.accept({...liveFixture,served_at:iso(now),
   completed_trades:{availability:'PARTIAL',items:[],performance:{statistics:{availability:'AVAILABLE',count_24h:25}}}}),
   'a live position revision fallback must not reject newer performance evidence');
 assert.equal(liveCache.display().data.completed_trades.performance.statistics.count_24h,25);
+now+=1;
+const statisticsWithoutRows={...liveFixture,served_at:iso(now),completed_trades:{availability:'PARTIAL',as_of:iso(now),
+  performance:{statistics:{availability:'AVAILABLE',as_of:iso(now),expires_at:iso(now+30000),count_24h:0,wins_24h:0,net_pnl_24h:'0'},
+    fees:{availability:'AVAILABLE',as_of:iso(now),expires_at:iso(now+30000),execution_fees_24h:'0'}}}};
+assert(liveCache.accept(statisticsWithoutRows));
+assert.equal(liveCache.display().data.completed_trades.performance.statistics.net_pnl_24h,'0',
+  'validated aggregate statistics survive an omitted partial history list');
+assert.equal(liveCache.display().data.completed_trades.performance.fees.execution_fees_24h,'0',
+  'validated execution fees survive independently when display rows are omitted');
 now+=MAX_AGE_MS;
 const staleLive=liveCache.display();assert.equal(staleLive.data.open_positions.availability,'STALE');
 assert.equal(staleLive.data.open_positions.verified_inventory,true,'staleness does not erase exchange verification provenance');

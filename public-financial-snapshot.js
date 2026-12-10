@@ -82,8 +82,10 @@
           {...source,items,availability:'PARTIAL',inventory_availability:'PARTIAL'};
       };
       const positions=filter(data.open_positions,row=>identity(row)||verifiedBybitPosition(row));
-      const trades=filter(data.completed_trades,row=>identity(row)&&number(row.exit_price)>0&&
-        stamp(row.closed_at)!==null&&stamp(row.closed_at)>=stamp(row.entered_at)&&stamp(row.closed_at)<=served);
+      const trades=Array.isArray(data.completed_trades?.items)
+        ?filter(data.completed_trades,row=>identity(row)&&number(row.exit_price)>0&&
+          stamp(row.closed_at)!==null&&stamp(row.closed_at)>=stamp(row.entered_at)&&stamp(row.closed_at)<=served)
+        :{...(data.completed_trades||{}),availability:'UNAVAILABLE',items:[]};
       const wallet={availability:'UNAVAILABLE',as_of:data.wallet?.as_of,revision:data.wallet?.revision};
       return {data:{...data,wallet,open_positions:positions,completed_trades:trades},
         sections:{wallet:state('UNAVAILABLE','private_account_balances'),open_positions:state(positions.availability),

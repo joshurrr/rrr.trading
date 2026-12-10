@@ -5,6 +5,37 @@
   const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?Date.parse(v):null;
   const money=v=>v===null?'Unavailable':(v>0?'+':'')+v.toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2})+' USDT';
   const tone=v=>v>0?'up':v<0?'down':'neutral';
+  const RETENTION_MS=600000;
+  const validTrade=row=>row&&stamp(row.entered_at)!==null&&stamp(row.closed_at)!==null&&stamp(row.entered_at)<=stamp(row.closed_at)&&number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0&&typeof row.symbol==='string'&&['LONG','SHORT'].includes(row.side);
+  function createRetention(){
+    const saved={statistics:null,fees:null,history:null};
+    const responseTime=(data,now)=>{const served=stamp(data?.served_at);return data?.version==='live-read-api-v1'&&data.mode==='bybit_live'&&served!==null&&served<=now+30000&&now-served<120000?served:null;};
+    function lane(key,candidate,asOf,expiry,served,valid,now){
+      let prior=saved[key];if(prior&&now-prior.acceptedAt>=RETENTION_MS){saved[key]=prior=null;}
+      if(valid&&served!==null&&asOf!==null&&asOf<=served&&expiry!==null&&expiry>now&&candidate?.availability==='AVAILABLE'&&
+        (!prior||served>prior.served&&asOf>=prior.asOf))prior=saved[key]={value:structuredClone(candidate),asOf,expiry,served,acceptedAt:now};
+      if(!prior)return candidate?structuredClone(candidate):null;
+      return {...structuredClone(prior.value),as_of:new Date(prior.asOf).toISOString(),expires_at:new Date(prior.expiry).toISOString(),
+        availability:valid&&served===prior.served&&candidate?.availability==='AVAILABLE'&&prior.expiry>now?'AVAILABLE':'STALE'};
+    }
+    return {apply(data,now=Date.now()){
+      if(data?.version!=='live-read-api-v1'||data.mode!=='bybit_live')return data;
+      const result=structuredClone(data),served=responseTime(data,now),history=result.completed_trades||{},performance=history.performance||{};
+      const stats=performance.statistics,statsAsOf=stamp(stats?.as_of??performance.as_of??history.as_of),statsExpiry=stamp(stats?.expires_at??performance.expires_at);
+      const statsValid=Number.isInteger(stats?.count_24h)&&stats.count_24h>=0&&Number.isInteger(stats?.wins_24h)&&stats.wins_24h>=0&&stats.wins_24h<=stats.count_24h&&number(stats?.net_pnl_24h)!==null;
+      const fees=performance.fees,feesAsOf=stamp(fees?.as_of??performance.as_of??history.as_of),feesExpiry=stamp(fees?.expires_at??performance.expires_at);
+      const feesValid=number(fees?.execution_fees_24h)!==null&&number(fees.execution_fees_24h)>=0;
+      const rows=history.items,historyAsOf=stamp(history.as_of),historyExpiry=stamp(history.expires_at);
+      const historyValid=Array.isArray(rows)&&rows.every(row=>validTrade(row)&&stamp(row.closed_at)<=historyAsOf)&&history.truncated!==true;
+      const retainedStats=lane('statistics',stats,statsAsOf,statsExpiry,served,statsValid,now);
+      const retainedFees=lane('fees',fees,feesAsOf,feesExpiry,served,feesValid,now);
+      const retainedHistory=lane('history',history,historyAsOf,historyExpiry,served,historyValid,now);
+      result.completed_trades={...history,performance:{...performance,statistics:retainedStats,fees:retainedFees}};
+      if(saved.history&&retainedHistory?.availability==='STALE')result.completed_trades={...retainedHistory,
+        availability:'STALE',truncated:false,performance:result.completed_trades.performance};
+      return result;
+    }};
+  }
   function model(data,diagnostics={},now=Date.now()){
     if(data?.version==='live-read-api-v1'&&data.mode==='bybit_live'){
       const served=stamp(data.served_at),history=data.completed_trades,source=data.open_positions;
@@ -46,54 +77,24 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
         longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
     }
-    const served=stamp(data?.served_at),valid=data?.version==='paper-read-api-v1'&&data.mode==='paper';
-    const fresh=valid&&served!==null&&served<=now+30000&&now-served<120000;
-    const history=data?.completed_trades,asOf=stamp(history?.as_of),all=history?.items;
-    const validRow=t=>t&&stamp(t.entered_at)!==null&&stamp(t.closed_at)!==null&&stamp(t.entered_at)<=stamp(t.closed_at)&&stamp(t.closed_at)<=asOf&&number(t.net_pnl)!==null&&number(t.realized_pnl)!==null&&number(t.entry_price)>0&&number(t.exit_price)>0&&typeof t.symbol==='string'&&['LONG','SHORT'].includes(t.side);
-    const ledger=number(data?.wallet?.realized_pnl);
-    // AVAILABLE is the existing cache's full-list validation/reconciliation contract.
-    const complete=fresh&&history?.availability==='AVAILABLE'&&history.truncated!==true&&asOf!==null&&asOf<=served&&Array.isArray(all)&&all.every(validRow)&&ledger!==null&&Math.abs(all.reduce((s,t)=>s+number(t.realized_pnl),0)-ledger)<=.0100001&&new Set(all.map(t=>t.id||[t.symbol,t.entered_at,t.closed_at].join('|'))).size===all.length;
-    const historyAvailable=['AVAILABLE','PARTIAL','STALE'].includes(history?.availability)&&Array.isArray(all);
-    const trades=valid&&historyAvailable?all.filter(validRow).filter(t=>stamp(t.closed_at)>now-86400000&&stamp(t.closed_at)<=now).sort((a,b)=>stamp(b.closed_at)-stamp(a.closed_at)):[];
-    const source=data?.open_positions,items=source?.items,inventory=fresh&&(source?.inventory_availability==='AVAILABLE'||source?.availability==='AVAILABLE')&&Array.isArray(items)&&items.every(p=>p&&['LONG','SHORT'].includes(p.side));
-    const positionTypes=['STANDALONE_PAPER','PAIRED_PAPER','MANUAL_BYBIT_MIRROR'];
-    const sources=inventory&&items.every(p=>positionTypes.includes(p.position_type))?Object.fromEntries(positionTypes.map(type=>[type,items.filter(p=>p.position_type===type).length])):null;
-    const netOpen=inventory&&source.availability==='AVAILABLE'&&items.every(p=>p.availability==='AVAILABLE'&&stamp(p.mark_expires_at)!==null&&stamp(p.mark_expires_at)>now&&number(p.financials?.estimated_net_pnl_usdt)!==null)?items.reduce((s,p)=>s+number(p.financials.estimated_net_pnl_usdt),0):null;
-    // The paper ledger debits entry_fee at entered_at and exit_fee at closed_at,
-    // in the same account commits. Keep the two fee windows independent.
-    let fees=null;
-    const feeRows=complete&&inventory?[...all,...items]:null;
-    if(feeRows&&feeRows.every(p=>stamp(p.entered_at)!==null&&stamp(p.entered_at)<=served&&number(p.entry_fee)!==null&&number(p.entry_fee)>=0)
-        &&all.every(p=>number(p.exit_fee)!==null&&number(p.exit_fee)>=0)
-        &&new Set(feeRows.map(p=>p.id||[p.symbol,p.entered_at].join('|'))).size===feeRows.length){
-      const entryTotal=feeRows.reduce((sum,p)=>sum+number(p.entry_fee),0),exitTotal=all.reduce((sum,p)=>sum+number(p.exit_fee),0);
-      const recordedEntry=number(data.wallet.entry_fees_paid),recordedExit=number(data.wallet.exit_fees_paid);
-      if(recordedEntry!==null&&recordedExit!==null&&Math.abs(entryTotal-recordedEntry)<=.0000001&&Math.abs(exitTotal-recordedExit)<=.0000001){
-        const inside=at=>stamp(at)>now-86400000&&stamp(at)<=now;
-        fees=feeRows.reduce((sum,p)=>sum+(inside(p.entered_at)?number(p.entry_fee):0),0)
-          +all.reduce((sum,p)=>sum+(inside(p.closed_at)?number(p.exit_fee):0),0);
-      }
-    }
-    const availability=complete?'AVAILABLE':!valid||!historyAvailable?'UNAVAILABLE':!fresh||history.availability==='STALE'?'STALE':'PARTIAL';
-    return {trades,complete,availability,asOf:history?.as_of,served_at:data?.served_at,
-      count:complete?trades.length:null,wins:complete?trades.filter(t=>number(t.net_pnl)>0).length:null,net:complete?trades.reduce((s,t)=>s+number(t.net_pnl),0):null,
-      open:netOpen,positions:inventory?items.length:null,sources,shorts:inventory?items.filter(p=>p.side==='SHORT').length:null,longs:inventory?items.filter(p=>p.side==='LONG').length:null,fees};
+    return {live:false,trades:[],complete:false,availability:'UNAVAILABLE',served_at:data?.served_at,
+      count:null,wins:null,net:null,open:null,positions:null,sources:null,shorts:null,longs:null,fees:null};
   }
-  scope.HomePerformance={model,number,money,tone};
+  scope.HomePerformance={model,number,money,tone,createRetention};
   if(typeof module!=='undefined')module.exports=scope.HomePerformance;
   if(typeof document==='undefined')return;
   const $=id=>document.getElementById(id);if(!$('home-trading-performance'))return;
-  let signature='';
+  let signature='';const retention=createRetention();
   window.addEventListener('rrr-v4-home-position-snapshot',event=>{
     const diagnostics=event.detail?.diagnostics;
-    const result=model(event.detail?.data,diagnostics,diagnostics?.estimated_server_time_ms??Date.now());
+    const now=diagnostics?.estimated_server_time_ms??Date.now();
+    const result=model(retention.apply(event.detail?.data,now),diagnostics,now);
     const retained=diagnostics?.display==='RETAINED', key=JSON.stringify([result,retained]);
     if(key===signature)return;signature=key;
     for(const [id,value] of [['net',result.net],['open',result.open],['positions',result.positions],['closed',result.count],['fees',result.fees]]){
       const target=$('performance-'+id);target.textContent=['net','open','fees'].includes(id)?(id==='fees'?money(value).replace(/^\+/,''):money(value)):value===null?'Unavailable':String(value)+(id==='positions'?(result.stale?' Last Seen':' Active'):'');target.dataset.tone=id==='fees'?'neutral':tone(value);
     }
-    $('performance-positions-note').textContent=result.positions===null?'Inventory unavailable':result.live?'Verified Bybit positions':result.sources===null?'Position source unavailable':
-      'Standalone paper '+result.sources.STANDALONE_PAPER+' · Paired paper '+result.sources.PAIRED_PAPER+' · Bybit live mirrors '+result.sources.MANUAL_BYBIT_MIRROR;
+    $('performance-positions-note').textContent=result.positions===null?'Inventory unavailable':'Verified Bybit positions';
 const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
