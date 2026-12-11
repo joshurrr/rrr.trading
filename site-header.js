@@ -26,7 +26,7 @@ const assetLinks = [
 ];
 mount.innerHTML = `<a class="skip" href="${document.getElementById('overview-main') ? '#overview-main' : '#main'}">Skip to content</a><header class="site-header shell">
 <a class="brand" href="https://rrr.trading/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
-<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" hidden><span class="header-announcement-title"></span><time></time></a>' : ''}<div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
+<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" aria-live="polite"><span class="header-announcement-title">Economic calendar data unavailable</span><time hidden></time></a>' : ''}<div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
 mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode => {
   const link = `<a class="mode-button" href="${mode.href}" data-page="${mode.key}">${mode.key === 'home' ? '<span class="live-dot" aria-hidden="true"></span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${mode.icon}</svg>`}<span>${mode.label}</span></a>`;
   if (['intelligence','v4-trading'].includes(mode.key)) return `<div class="intelligence-navigation"><button type="button" class="mode-button" data-page="${mode.key}" aria-expanded="false" aria-controls="${mode.key}-shortcuts">${link.slice(link.indexOf('<svg'),link.lastIndexOf('</a>'))} <span aria-hidden="true">▾</span></button><div id="${mode.key}-shortcuts" class="intelligence-shortcuts" hidden>${(mode.key === 'intelligence' ? analysisLinks : assetLinks).map(item => `<a href="https://rrr.trading${item.href}">${item.label}</a>`).join('')}</div></div>`;
@@ -107,20 +107,29 @@ function startCalendarBanner() {
     ? Date.parse(value) : NaN;
   const excluded = new Set(['CANCELLED', 'POSTPONED', 'MISSING_FROM_SOURCE', 'CONFIRMED_RELEASED', 'RELEASED', 'COMPLETED']);
   let snapshot;
+  let calendarValid = false;
   let refreshAt = 0;
 
   function render(now) {
     const fresh = snapshot && now >= snapshot.generated - 30000 &&
       now - snapshot.generated <= dayMs && now < snapshot.expires;
-    const due = fresh ? snapshot.events.filter(event => now < event.at && event.at <= now + 2 * dayMs) : [];
+    const due = fresh ? snapshot.events.filter(event => now < event.at) : [];
     const next = due[0];
-    banner.hidden = !next;
-    if (!next) return;
+    banner.hidden = false;
+    if (!next) {
+      title.textContent = calendarValid && fresh
+        ? 'No upcoming high-impact announcements'
+        : 'Economic calendar data unavailable';
+      time.hidden = true;
+      banner.title = title.textContent;
+      return;
+    }
 
     const day = dateFormat.format(next.at);
     const date = day === dateFormat.format(now) ? '' : day + ' ';
     const when = date + timeFormat.format(next.at).replace(/\s/g, '') + ' AEST';
     title.textContent = 'Major release · ' + next.title;
+    time.hidden = false;
     time.dateTime = new Date(next.at).toISOString();
     time.textContent = when;
     if (due.length > 1) time.textContent += ` · +${due.length - 1} more`;
@@ -139,6 +148,7 @@ function startCalendarBanner() {
       if (data?.schema_version !== 1 || !['ok', 'partial'].includes(data.status) || data.stale === true ||
           !Number.isFinite(generated) || !(expires > generated) || !Array.isArray(data.events)) {
         snapshot = null;
+        calendarValid = false;
         return;
       }
 
@@ -154,6 +164,7 @@ function startCalendarBanner() {
         events.set(key, {at, title: name});
       }
       snapshot = {generated, expires, events: [...events.values()].sort((a, b) => a.at - b.at)};
+      calendarValid = data.status === 'ok';
     } catch {
       // Keep an earlier verified calendar through a temporary request failure until its expiry.
     } finally {
