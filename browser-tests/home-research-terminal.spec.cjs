@@ -167,7 +167,6 @@ test('the countdown sits in the heading and the activity viewport fills the rema
   await setup(page, 0, () => activity());
   const terminal = page.locator('#home-research-terminal');
   const header = terminal.locator('.home-terminal-header');
-  const tabs = terminal.getByRole('group', {name:'Activity display mode'});
   const title = terminal.locator('#home-terminal-title');
   const viewport = terminal.getByRole('region');
   await expect(title).toContainText('Next AI analysis in');
@@ -186,10 +185,8 @@ test('the countdown sits in the heading and the activity viewport fills the rema
     await page.setViewportSize({width, height:900});
     const headingBox = await bounds(header);
     const titleBox = await bounds(title);
-    const tabsBox = await bounds(tabs);
     const viewportBox = await bounds(viewport);
-    expect(tabsBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
-    expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual(viewportBox.y);
+    expect(viewportBox.y).toBeCloseTo(headingBox.y + headingBox.height, 0);
     const indicatorBox = await bounds(terminal.locator('.home-terminal-status'));
     expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(indicatorBox.x);
     expect(viewportBox.height).toBeGreaterThan(100);
@@ -277,7 +274,7 @@ test('terminal shows observed market context when entry research is empty', asyn
   await expect(terminal.locator('li')).toHaveCount(1);
 });
 
-test('activity display modes aggregate research, preserve safety events and retain the raw activity', async ({ page }) => {
+test('summary aggregates research, preserves safety events and retains the raw activity', async ({ page }) => {
   await page.clock.install();
   await page.emulateMedia({reducedMotion:'reduce'});
   const researchAt=Math.floor((Date.now()-120000)/900000)*900000+60000;
@@ -311,11 +308,10 @@ test('activity display modes aggregate research, preserve safety events and reta
     {at:when(54000),category:'MARKET',message:'15m Bybit breadth shifted from rising to falling.'},
     {at:when(55000),category:'MARKET',message:'15m Bybit breadth shifted from falling to balanced.'},
   ];
+  await page.addInitScript(() => localStorage.setItem('rrr.home.research-activity-mode.v1', 'all'));
   let reply=activity({events:[events[2]]});
   const {errors}=await setup(page,0,()=>reply);
   const terminal=page.locator('#home-research-terminal'), entries=terminal.locator('li');
-  const mode=name=>terminal.getByRole('button',{name,exact:true});
-  await expect(mode('Summary')).toHaveAttribute('aria-pressed','true');
   await expect(terminal).toContainText('Discovery and liquidity screening evaluated 40 instruments.');
   reply=activity({events});
   await page.clock.fastForward(15001);
@@ -349,18 +345,15 @@ test('activity display modes aggregate research, preserve safety events and reta
   await expect(protectionRows).toHaveCount(1);
   await expect(protectionRows).toContainText('(repeated 3 times).');
 
-  await mode('Detailed').click();
-  await expect(terminal).toContainText('BTCUSDT ranked #1');
+  await expect(terminal.locator('button')).toHaveCount(0);
+  const retained = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('rrr.home.research-activity.v1')));
+  expect(retained).toHaveLength(events.length);
+  expect(retained).toEqual(expect.arrayContaining(events.map(event => expect.objectContaining(event))));
+  await page.reload();
   await expect(protectionRows).toHaveCount(1);
   await expect(protectionRows).toContainText('(repeated 3 times).');
-  await mode('All Activity').click();
-  await expect(terminal).toContainText('LINKUSDT ranked #6');
-  await expect(protectionRows).toHaveCount(3);
-  expect(new Set(await protectionRows.locator('time').evaluateAll(nodes=>nodes.map(node=>node.dateTime))).size).toBe(3);
-  await expect(entries).toHaveCount(events.length);
-  expect(await page.evaluate(()=>localStorage.getItem('rrr.home.research-activity-mode.v1'))).toBe('all');
-  await page.reload();
-  await expect(mode('All Activity')).toHaveAttribute('aria-pressed','true');
+  await expect(terminal).not.toContainText('LINKUSDT ranked #6');
   await expect(terminal).toContainText('Trading worker unavailable.');
   expect(errors).toEqual([]);
 });
@@ -401,7 +394,6 @@ test('terminal animates new batches, follows new lines and preserves the reading
   await expect.poll(scrollTop).toBe(0);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
   expect(await viewport.evaluate(node => getComputedStyle(node).scrollbarColor)).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
-  await terminal.getByRole('button',{name:'All Activity'}).click();
 
   const batch = [{ ...event(20, iso(-60000)), completed: true },
     event(18, iso(-62000)), event(19, iso(-61000))];

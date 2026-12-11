@@ -11,7 +11,6 @@
   const empty = terminal.querySelector('.home-terminal-empty');
   const heading = terminal.querySelector('#home-terminal-title');
   const note = terminal.querySelector('.home-terminal-note');
-  const modeButtons = [...terminal.querySelectorAll('[data-activity-mode]')];
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
     'MARKET', 'POSITION', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
@@ -27,7 +26,6 @@
   const maxEvents = 100;
   const defaultPollInterval = 15000;
   const storageKey = 'rrr.home.research-activity.v1';
-  const modeStorageKey = 'rrr.home.research-activity-mode.v1';
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   const active = () => !terminal.hidden && !document.hidden;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
@@ -50,33 +48,11 @@
   let retryDelay = defaultPollInterval;
   let pollTimer, statusTimer, scrollbarTimer, request;
   let following = true;
-  let displayMode = 'summary';
 
   const windowKey = row => Math.floor(timestamp(row.at) / 900000);
   const latest = rows => rows.reduce((a, b) => timestamp(a.at) >= timestamp(b.at) ? a : b);
   const derived = (key, rows, category, message) => ({key, row:{at:latest(rows).at, category, message, completed:true}});
   const summarize = rows => {
-    if (displayMode === 'all') return rows.map(row => ({key:JSON.stringify([row.at,row.category,row.message]),row}));
-    if (displayMode === 'detailed') {
-      const output=[], repeated=new Map();
-      for (const row of rows) {
-        const key=JSON.stringify([windowKey(row),row.category,row.message]);
-        if (row.category==='STATUS' && /partial coverage|unavailable|failed|expired|interruption|resumed/i.test(row.message)) {
-          if (!repeated.has(key)) repeated.set(key,[]);
-          repeated.get(key).push(row);
-          continue;
-        }
-        if ((row.category==='ANALYSIS' && /Market context/.test(row.message)) ||
-            (row.category==='MARKET' && /breadth/i.test(row.message))) {
-          repeated.set(JSON.stringify(['breadth',row.message]),[row]);
-          continue;
-        }
-        output.push({key:JSON.stringify([row.at,row.category,row.message]),row});
-      }
-      for (const [key,items] of repeated) output.push({key,row:items.length>1 ?
-        derived(key,items,items[0].category,items[0].message+' (repeated '+items.length+' times).').row : items[0]});
-      return output.sort((a,b)=>timestamp(a.row.at)-timestamp(b.row.at));
-    }
     const output = [], windows = new Map(), technical = new Map(), statuses = new Map(), breadth = new Map();
     const retain = (key, row) => output.push({key,row});
     const bucket = (map, key) => { if (!map.has(key)) map.set(key, []); return map.get(key); };
@@ -387,17 +363,6 @@
     }
   }
 
-  function setMode(mode) {
-    if (!['summary','detailed','all'].includes(mode)) return;
-    displayMode = mode;
-    for (const button of modeButtons) {
-      const selected = button.dataset.activityMode === mode;
-      button.setAttribute('aria-pressed',String(selected));
-    }
-    try { localStorage.setItem(modeStorageKey,mode); } catch {}
-    paint();
-  }
-
   function restore() {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -405,12 +370,6 @@
       if (Array.isArray(rows) && rows.length <= maxEvents) recordEvents(rows, Date.now(), false, false);
     } catch {}
   }
-
-  try {
-    const savedMode=localStorage.getItem(modeStorageKey);
-    if (['summary','detailed','all'].includes(savedMode)) displayMode=savedMode;
-  } catch {}
-  for (const button of modeButtons) button.addEventListener('click',()=>setMode(button.dataset.activityMode));
 
   async function refresh() {
     if (!active() || request) return;
@@ -504,6 +463,5 @@
   }, {passive: true});
   document.addEventListener('visibilitychange', sync);
   restore();
-  for (const button of modeButtons) button.setAttribute('aria-pressed',String(button.dataset.activityMode===displayMode));
   sync();
 })();
