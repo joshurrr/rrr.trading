@@ -84,6 +84,24 @@
     if(!v||!['CURRENT','STALE'].includes(v.state)||source===null||observed===null||expires===null||source>observed||observed>now+30000||expires<=source)return 'UNAVAILABLE';
     return v.state==='STALE'||now>=expires?'STALE':'CURRENT';
   }
+  function readSampledTimeframes(breadth,now){
+    const state=viewState(breadth&&{...breadth,state:'CURRENT'},now);
+    return timeframes.map(([key,label])=>{
+      const frame=state==='CURRENT'?breadth.frames?.[key]:null;
+      const source=breadth?.source_at;
+      const tracked=frame?.tracked,covered=frame?.valid;
+      if(!Number.isInteger(tracked)||!Number.isInteger(covered)||covered<1||covered>tracked||
+        ![frame.bullish,frame.bearish,frame.neutral].every(n=>Number.isInteger(n)&&n>=0)||
+        frame.bullish+frame.bearish+frame.neutral!==covered){
+        return {label,state,source,sampled:true,warming:frame?.status==='WARMING_UP'};
+      }
+      const up=100*frame.bullish/tracked,down=100*frame.bearish/tracked;
+      return {label,state,source,sampled:true,baseline:frame.baseline_at,tracked,covered,up,down,
+        neutral:100*frame.neutral/tracked,missing:100*(tracked-covered)/tracked,
+        tone:up>down?'positive':down>up?'negative':'neutral'};
+    });
+  }
+
   function readTimeframes(intraday,now){
     const tracked=intraday?.tracked;
     const state=viewState(intraday&&{...intraday,state:'CURRENT'},now);
@@ -216,7 +234,7 @@
     header.append(title);
     card.append(header);
     if(!tone){
-      card.append(node('p',state==='STALE'?'Breadth stale':'Breadth unavailable'));
+      card.append(node('p',state==='STALE'?'Breadth stale':frame.warming?'Building ticker history':'Breadth unavailable'));
       return card;
     }
     const badge=node('span',fmt(up)+'% / '+fmt(down)+'%');
@@ -231,6 +249,11 @@
       segment.dataset.kind=kind;
       segment.style.flexBasis=value+'%';
       bar.append(segment);
+    }
+    if(frame.sampled){
+      card.title='Bybit ticker samples · '+date(frame.baseline)+' to '+date(source);
+      card.append(bar,node('small',covered+'/'+tracked+' covered'));
+      return card;
     }
     card.title='Covered / tracked Bybit research pool · '+covered+'/'+tracked+' · Closed '+date(source);
     const signed=value=>(value>0?'+':'')+fmt(value,4);
@@ -249,7 +272,7 @@
     const total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
     const source=$('home-pulse-source'),intraday=frames[0];
     if(source)source.textContent=intraday.state==='UNAVAILABLE'?'Intraday source unavailable':
-      'Bybit close · '+date(intraday.source)+' · '+(intraday.state==='STALE'?'STALE':'CURRENT');
+      (intraday.sampled?'Bybit ticker sample · ':'Bybit close · ')+date(intraday.source)+' · '+(intraday.state==='STALE'?'STALE':'CURRENT');
     total.textContent='Unavailable';
     coverage.hidden=!daily||daily.state==='CURRENT'&&!daily.partial;
     if(daily){
@@ -260,7 +283,9 @@
       total.title='Source · '+date(daily.source);
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
-    const [tone,title,note]=breadthCondition(daily,frames,assets||[]);
+    const [tone,title,note]=intraday.sampled
+      ? ['neutral','SAMPLED CRYPTO BREADTH','Intraday returns compare ticker samples for up to 200 liquid contracts. The 24h reading covers eligible Bybit crypto perpetuals.']
+      : breadthCondition(daily,frames,assets||[]);
     const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
     $('home-pulse-condition-title').textContent=title;
@@ -348,7 +373,9 @@
     const breadth=overview.breadth,b=breadth?.values||{},bs=viewState(breadth,now),up=num(b.rising_24h_pct),down=num(b.falling_24h_pct);
     const breadthOK=bs!=='UNAVAILABLE'&&['AVAILABLE','PARTIAL'].includes(breadth?.health)&&up!==null&&down!==null&&up>=0&&down>=0&&up+down<=100&&Number.isInteger(b.assets_included)&&b.assets_included>0;
     const daily=breadthOK?{up,down,state:bs,partial:breadth.health==='PARTIAL',source:breadth.source_at}:null;
-    const intraday=readTimeframes(overview.crypto_breadth,now);
+    const intraday=Object.hasOwn(overview,'sampled_breadth')
+      ? readSampledTimeframes(overview.sampled_breadth,now)
+      : readTimeframes(overview.crypto_breadth,now);
     window.HomeResearchTerminal?.recordMarketContext(intraday, now);
     const nq=overview.nasdaq;
     const usable=nq?.source==='BYBIT'&&nq.instrument==='QQQUSDT'&&nq.quote_currency==='USDT'&&viewState(nq,now)!=='UNAVAILABLE'&&num(nq.value)>0;
