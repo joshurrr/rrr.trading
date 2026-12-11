@@ -241,8 +241,97 @@ test('terminal shows observed market context when entry research is empty', asyn
   await expect(terminal.locator('li')).toHaveCount(1);
 });
 
+test('activity display modes aggregate research, preserve safety events and retain the raw activity', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const researchAt=Math.floor((Date.now()-120000)/900000)*900000+60000;
+  const when=offset=>new Date(researchAt+offset).toISOString();
+  const batchAt=when(20000), newestAt=when(45000), oldWindow=when(-960000);
+  const events=[
+    {at:oldWindow,category:'SCAN',message:'Market discovery evaluated a liquidity pool of 12 instruments.'},
+    {at:oldWindow,category:'FILTER',message:'Asset screening shortlisted 3 instruments.'},
+    {at:when(1000),category:'SCAN',message:'Market discovery evaluated a liquidity pool of 40 instruments.'},
+    {at:when(2000),category:'FILTER',message:'Asset screening shortlisted 9 instruments.'},
+    ...Array.from({length:6},(_,i)=>({at:when(3000+i),category:'RANK',message:`${['BTC','ETH','XRP','ADA','SOL','LINK'][i]}USDT ranked #${i+1} · ${i%2?'SHORT':'LONG'} research bias · opportunity score ${90-i}.`})),
+    {at:batchAt,category:'ANALYSIS',message:'Calculated EMA, RSI and ATR across 6 instruments.'},
+    {at:batchAt,category:'ANALYSIS',message:'Measured momentum across 6 instruments.'},
+    {at:newestAt,category:'ANALYSIS',message:'Evaluated relative volume across 4 instruments.'},
+    {at:batchAt,category:'ANALYSIS',message:'BTCUSDT (15m): nearest confirmed swing high above price; potential bullish breakout reference, not a confirmed breakout.'},
+    {at:newestAt,category:'ANALYSIS',message:'ETHUSDT: recorded bullish RSI divergence.'},
+    {at:newestAt,category:'ANALYSIS',message:'XRPUSDT: recorded trend continuation signal.'},
+    {at:newestAt,category:'REJECTED',message:'ADAUSDT: Fresh Bybit pricing was unavailable.'},
+    {at:newestAt,category:'REJECTED',message:'LINKUSDT: Fresh Bybit candle evidence was unavailable.'},
+    {at:newestAt,category:'REJECTED',message:'BTCUSDT: AI chose NO TRADE. Confidence: low.'},
+    {at:newestAt,category:'REJECTED',message:'ETHUSDT: AI chose NO TRADE. Confidence: moderate.'},
+    {at:newestAt,category:'STATUS',message:'Position protection reported partial coverage.'},
+    {at:when(46000),category:'STATUS',message:'Position protection reported partial coverage.'},
+    {at:when(47000),category:'STATUS',message:'Position protection reported partial coverage.'},
+    {at:when(48000),category:'STATUS',message:'Position protection resumed reporting current observations.'},
+    {at:when(49000),category:'STATUS',message:'Trading worker unavailable.'},
+    {at:when(50000),category:'STATUS',message:'Trading worker started a new slot after an interruption.'},
+    {at:when(51000),category:'APPROVED',message:'BTCUSDT: Entry passed live authorisation, risk and capital checks.'},
+    {at:when(52000),category:'TRADE',message:'BTCUSDT: A live entry was confirmed.'},
+    {at:when(53000),category:'MARKET',message:'15m Bybit breadth shifted from rising to falling.'},
+    {at:when(54000),category:'MARKET',message:'15m Bybit breadth shifted from rising to falling.'},
+    {at:when(55000),category:'MARKET',message:'15m Bybit breadth shifted from falling to balanced.'},
+  ];
+  let reply=activity({events:[events[2]]});
+  const {errors}=await setup(page,0,()=>reply);
+  const terminal=page.locator('#home-research-terminal'), entries=terminal.locator('li');
+  const mode=name=>terminal.getByRole('button',{name,exact:true});
+  await expect(mode('Summary')).toHaveAttribute('aria-pressed','true');
+  await expect(terminal).toContainText('Discovery and liquidity screening evaluated 40 instruments.');
+  reply=activity({events});
+  await page.clock.fastForward(15001);
+  await expect(terminal).toContainText('shortlisted 9.');
+  const discoveryRows=terminal.locator('li').filter({hasText:'Discovery and liquidity screening'});
+  await expect(discoveryRows).toHaveCount(2);
+  await expect(discoveryRows.filter({hasText:'evaluated 12 instruments; shortlisted 3'})).toHaveCount(1);
+  await expect(discoveryRows.filter({hasText:'evaluated 40 instruments; shortlisted 9'})).toHaveCount(1);
+  await expect(terminal).toContainText('Discovery and liquidity screening evaluated 40 instruments; shortlisted 9.');
+  await expect(terminal).toContainText('Top opportunities: #1 BTCUSDT LONG · opportunity score 90 · #2 ETHUSDT SHORT · opportunity score 89 · #3 XRPUSDT LONG · opportunity score 88 · #4 ADAUSDT SHORT · opportunity score 87 · #5 SOLUSDT LONG · opportunity score 86.');
+  await expect(terminal).not.toContainText('#6 LINKUSDT');
+  await expect(terminal).toContainText('Technical research batch completed: 6 instruments; Calculated EMA, RSI and ATR across 6 instruments, Measured momentum across 6 instruments.');
+  await expect(terminal).toContainText('Technical research batch completed: 4 instruments; Evaluated relative volume across 4 instruments.');
+  await expect(terminal).toContainText('Potential breakout references are not confirmed signals.');
+  await expect(terminal).toContainText('Excluded 2 candidates because required evidence was unavailable: ADAUSDT, LINKUSDT.');
+  await expect(terminal).toContainText('2 NO TRADE assessments summarized; confidence: moderate 1, low 1.');
+  const protectionRows=entries.filter({hasText:'Position protection reported partial coverage.'});
+  await expect(protectionRows).toHaveCount(1);
+  await expect(protectionRows).toContainText('(repeated 3 times).');
+  await expect(terminal).toContainText('Trading worker unavailable.');
+  await expect(terminal).toContainText('Trading worker started a new slot after an interruption.');
+  await expect(terminal).toContainText('BTCUSDT: A live entry was confirmed.');
+  await expect(terminal).toContainText('rising to falling');
+  await expect(terminal).toContainText('falling to balanced');
+  const stamps=await entries.evaluateAll(nodes=>nodes.map(node=>Date.parse(node.querySelector('time').dateTime)));
+  expect(stamps).toEqual([...stamps].sort((a,b)=>b-a),'activity is displayed in descending chronological order');
+
+  reply=activity({events,note:'Replay received.'});
+  await page.clock.fastForward(15001);
+  await expect(terminal.locator('.home-terminal-note')).toContainText('Replay received');
+  await expect(protectionRows).toHaveCount(1);
+  await expect(protectionRows).toContainText('(repeated 3 times).');
+
+  await mode('Detailed').click();
+  await expect(terminal).toContainText('BTCUSDT ranked #1');
+  await expect(protectionRows).toHaveCount(1);
+  await expect(protectionRows).toContainText('(repeated 3 times).');
+  await mode('All Activity').click();
+  await expect(terminal).toContainText('LINKUSDT ranked #6');
+  await expect(protectionRows).toHaveCount(3);
+  expect(new Set(await protectionRows.locator('time').evaluateAll(nodes=>nodes.map(node=>node.dateTime))).size).toBe(3);
+  await expect(entries).toHaveCount(events.length);
+  expect(await page.evaluate(()=>localStorage.getItem('rrr.home.research-activity-mode.v1'))).toBe('all');
+  await page.reload();
+  await expect(mode('All Activity')).toHaveAttribute('aria-pressed','true');
+  await expect(terminal).toContainText('Trading worker unavailable.');
+  expect(errors).toEqual([]);
+});
+
 test('terminal animates new batches, follows new lines and preserves the reading position', async ({ page }) => {
   await page.clock.install();
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await page.addInitScript(() => {
     window.researchAnimations = 0;
     const animate = Element.prototype.animate;
@@ -276,6 +365,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
   await expect.poll(scrollTop).toBe(0);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(0);
   expect(await viewport.evaluate(node => getComputedStyle(node).scrollbarColor)).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
+  await terminal.getByRole('button',{name:'All Activity'}).click();
 
   const batch = [{ ...event(20, iso(-60000)), completed: true },
     event(18, iso(-62000)), event(19, iso(-61000))];
@@ -317,6 +407,41 @@ test('terminal animates new batches, follows new lines and preserves the reading
   await expect(status).toHaveText('STALE');
   await expect(entries).toHaveCount(23);
   expect(errors).toEqual([]);
+});
+
+test('summary updates stay in place while new summary entries animate', async ({page}) => {
+  await page.clock.install();
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(() => {
+    window.researchAnimations=0;
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(...args){
+      if(this.classList.contains('home-terminal-content')) window.researchAnimations++;
+      return animate.apply(this,args);
+    };
+  });
+  const windowStart=Math.floor((Date.now()-30000)/900000)*900000;
+  const when=offset=>new Date(windowStart+offset).toISOString();
+  const discovery={at:when(1000),category:'SCAN',message:'Market discovery evaluated a liquidity pool of 10 instruments.'};
+  let reply=activity({poll_interval_seconds:5,events:[discovery]});
+  await setup(page,0,()=>reply);
+  const terminal=page.locator('#home-research-terminal');
+  const discoveryRow=terminal.locator('li').filter({hasText:'Discovery and liquidity screening'});
+  await expect(discoveryRow).toHaveCount(1);
+  await discoveryRow.evaluate(node=>{window.originalDiscoveryRow=node;});
+  reply=activity({poll_interval_seconds:5,events:[discovery,
+    {at:when(5000),category:'FILTER',message:'Asset screening shortlisted 4 instruments.'}]});
+  await page.clock.fastForward(5001);
+  await expect(discoveryRow).toContainText('shortlisted 4');
+  expect(await discoveryRow.evaluate(node=>node===window.originalDiscoveryRow)).toBeTruthy();
+  expect(await page.evaluate(()=>window.researchAnimations)).toBe(0);
+  reply=activity({poll_interval_seconds:5,events:[discovery,
+    {at:when(5000),category:'FILTER',message:'Asset screening shortlisted 4 instruments.'},
+    {at:when(7000),category:'STATUS',message:'Trading worker unavailable.'}]});
+  await page.clock.fastForward(5001);
+  await expect(terminal).toContainText('Trading worker unavailable.');
+  expect(await page.evaluate(()=>window.researchAnimations)).toBe(1);
+  expect(await discoveryRow.evaluate(node=>node.isConnected)).toBeTruthy();
 });
 
 test('terminal follows verified fills and closures without recreating its history', async ({ page }) => {

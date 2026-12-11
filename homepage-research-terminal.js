@@ -10,6 +10,7 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const note = terminal.querySelector('.home-terminal-note');
+  const modeButtons = [...terminal.querySelectorAll('[data-activity-mode]')];
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
     'MARKET', 'POSITION', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
@@ -25,6 +26,7 @@
   const maxEvents = 100;
   const defaultPollInterval = 15000;
   const storageKey = 'rrr.home.research-activity.v1';
+  const modeStorageKey = 'rrr.home.research-activity-mode.v1';
   const url = 'https://v4.rrr.trading/v4/live/research-activity';
   const active = () => !terminal.hidden && !document.hidden;
   const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
@@ -42,12 +44,150 @@
 
   let history = new Map();
   const rendered = new Map();
-  let pending = new Set();
   let telemetry = null;
   let failed = false;
   let retryDelay = defaultPollInterval;
   let pollTimer, statusTimer, scrollbarTimer, request;
   let following = true;
+  let displayMode = 'summary';
+
+  const windowKey = row => Math.floor(timestamp(row.at) / 900000);
+  const latest = rows => rows.reduce((a, b) => timestamp(a.at) >= timestamp(b.at) ? a : b);
+  const derived = (key, rows, category, message) => ({key, row:{at:latest(rows).at, category, message, completed:true}});
+  const summarize = rows => {
+    if (displayMode === 'all') return rows.map(row => ({key:JSON.stringify([row.at,row.category,row.message]),row}));
+    if (displayMode === 'detailed') {
+      const output=[], repeated=new Map();
+      for (const row of rows) {
+        const key=JSON.stringify([windowKey(row),row.category,row.message]);
+        if (row.category==='STATUS' && /partial coverage|unavailable|failed|expired|interruption|resumed/i.test(row.message)) {
+          if (!repeated.has(key)) repeated.set(key,[]);
+          repeated.get(key).push(row);
+          continue;
+        }
+        if ((row.category==='ANALYSIS' && /Market context/.test(row.message)) ||
+            (row.category==='MARKET' && /breadth/i.test(row.message))) {
+          repeated.set(JSON.stringify(['breadth',row.message]),[row]);
+          continue;
+        }
+        output.push({key:JSON.stringify([row.at,row.category,row.message]),row});
+      }
+      for (const [key,items] of repeated) output.push({key,row:items.length>1 ?
+        derived(key,items,items[0].category,items[0].message+' (repeated '+items.length+' times).').row : items[0]});
+      return output.sort((a,b)=>timestamp(a.row.at)-timestamp(b.row.at));
+    }
+    const output = [], windows = new Map(), technical = new Map(), statuses = new Map(), breadth = new Map();
+    const retain = (key, row) => output.push({key,row});
+    const bucket = (map, key) => { if (!map.has(key)) map.set(key, []); return map.get(key); };
+    for (const row of rows) {
+      const win = windowKey(row), msg = row.message;
+      if (/protection|protective stop|reconcil|failed live checks|worker unavailable/i.test(msg) &&
+          ['RISK','REJECTED','TRADE'].includes(row.category)) {
+        retain(JSON.stringify([row.at,row.category,msg]),row); continue;
+      }
+      if (row.category==='REJECTED' && /live .*order|execution|fill|exchange position|exchange protection/i.test(msg)) {
+        retain(JSON.stringify([row.at,row.category,msg]),row); continue;
+      }
+      if (row.category === 'SCAN' || row.category === 'FILTER' || row.category === 'RANK' ||
+          (row.category === 'REJECTED' && /unavailable|could not be verified|failed validation/i.test(msg)) ||
+          (row.category === 'AI' && /Worker ran \d+ entry assessments?/.test(msg)) ||
+          (row.category === 'REJECTED' && /chose NO TRADE/i.test(msg))) {
+        bucket(windows, win).push(row); continue;
+      }
+      if (row.category === 'ANALYSIS' && (/Calculated EMA|Mapped swing|Measured momentum|Timeframe signals|Measured price volatility|Evaluated relative volume|Prepared technical evidence|technical evidence for \d+/.test(msg))) {
+        bucket(technical, row.at).push(row); continue;
+      }
+      if (row.category === 'ANALYSIS' && /RSI divergence|continuation signal|breakout reference|breakout signal/i.test(msg)) {
+        bucket(windows, win).push(row); continue;
+      }
+      if ((row.category === 'ANALYSIS' && /Market context/.test(msg)) ||
+          (row.category === 'MARKET' && /breadth/i.test(msg))) {
+        const key = JSON.stringify([row.category,msg]);
+        breadth.set(key,row); continue;
+      }
+      if (row.category === 'STATUS' && /partial coverage|unavailable|failed|expired|interruption|resumed/i.test(msg)) {
+        bucket(statuses, JSON.stringify([win,msg])).push(row); continue;
+      }
+      retain(JSON.stringify([row.at,row.category,msg]),row);
+    }
+    for (const [win, items] of windows) {
+      const discovery = items.filter(r => r.category === 'SCAN');
+      const screening = items.filter(r => r.category === 'FILTER' && /screening|shortlist/i.test(r.message));
+      if (discovery.length || screening.length) {
+        const count = text => text.match(/(?:pool of|shortlisted|discovery evaluated a pool of) (\d+)/i)?.[1];
+        const parts = [];
+        const pool=discovery.filter(r=>/evaluated .*pool/i.test(r.message));
+        const classes=discovery.filter(r=>/Bybit discovery found/i.test(r.message));
+        const other=discovery.filter(r=>!pool.includes(r)&&!classes.includes(r));
+        if (pool.length) parts.push('Discovery and liquidity screening evaluated ' + (count(latest(pool).message) || 'an unreported number of') + ' instruments');
+        if (classes.length) parts.push([...new Set(classes.map(r=>r.message.replace(/\.$/,'')))].join('; '));
+        if (other.length) parts.push([...new Set(other.map(r=>r.message.replace(/\.$/,'')))].join('; '));
+        if (screening.length) parts.push('shortlisted ' + (count(latest(screening).message) || 'an unreported number of'));
+        retain('discovery:'+win, derived('discovery:'+win,[...discovery,...screening],'SCAN',parts.join('; ')+'.').row);
+      }
+      const otherFilters=items.filter(r=>r.category==='FILTER'&&!/screening|shortlist/i.test(r.message));
+      for(const row of new Map(otherFilters.map(r=>[r.message,r])).values()) retain(
+        JSON.stringify([win,'filter',row.message]),{...row,at:latest(otherFilters).at});
+      const rankRows = new Map();
+      for (const r of items.filter(r=>r.category==='RANK')) {
+        const m = r.message.match(/^(.+?) ranked #(\d+)(.*)\.$/);
+        if (!m) continue;
+        const side = m[3].match(/\b(LONG|SHORT)\b/);
+        const score = m[3].match(/opportunity score (-?\d+(?:\.\d+)?)/);
+        rankRows.set(m[1],{rank:Number(m[2]),name:m[1],side:side?.[1],score:score?.[1]});
+      }
+      const ranks = [...rankRows.values()].sort((a,b)=>a.rank-b.rank);
+      const rankItems=items.filter(r=>r.category==='RANK');
+      if (ranks.length) retain('rank:'+win, derived('rank:'+win,rankItems,'RANK',
+        'Top opportunities: '+ranks.slice(0,5).map(r=>'#'+r.rank+' '+r.name+(r.side?' '+r.side:'')+(r.score?' · opportunity score '+r.score:'')).join(' · ')+'.').row);
+      else for (const row of rankItems) retain(JSON.stringify([row.at,row.category,row.message]),row);
+      const assessments=items.filter(r=>r.category==='AI' && /Worker ran \d+ entry assessments?/.test(r.message));
+      if (assessments.length) retain('assessments:'+win,derived('assessments:'+win,assessments,'AI',latest(assessments).message).row);
+      const missing = items.filter(r => r.category === 'REJECTED' && /unavailable|could not be verified|failed validation/i.test(r.message));
+      if (missing.length) {
+        const names = [...new Set(missing.map(r=>r.message.match(/^([A-Z0-9]{1,30}USDT):/)?.[1]).filter(Boolean))];
+        const excludedCount = names.length || new Set(missing.map(r=>r.message)).size;
+        retain('missing:'+win, derived('missing:'+win,missing,'FILTER',
+          'Excluded '+excludedCount+' candidate'+(excludedCount===1?'':'s')+' because required evidence was unavailable'+(names.length?': '+names.join(', '):'')+'.').row);
+      }
+      const noTradeByAsset = new Map();
+      for (const r of items.filter(r=>r.category==='REJECTED' && /chose NO TRADE/i.test(r.message))) {
+        noTradeByAsset.set(r.message.match(/^([A-Z0-9]{1,30}USDT):/)?.[1] || r.message,r);
+      }
+      const noTrade = [...noTradeByAsset.values()];
+      if (noTrade.length) {
+        const confidence = {high:0,moderate:0,low:0};
+        for (const row of noTrade) { const c=row.message.match(/Confidence: (high|moderate|low)/i)?.[1]?.toLowerCase(); if(c) confidence[c]++; }
+        const distribution=Object.entries(confidence).filter(([,n])=>n).map(([c,n])=>c+' '+n).join(', ');
+        retain('no-trade:'+win, derived('no-trade:'+win,noTrade,'AI',
+          noTrade.length+' NO TRADE assessment'+(noTrade.length===1?'':'s')+' summarized'+(distribution?'; confidence: '+distribution:'')+'.').row);
+      }
+      const patternByMessage = new Map();
+      for (const r of items.filter(r=>r.category==='ANALYSIS' && /RSI divergence|continuation signal|breakout reference|breakout signal/i.test(r.message))) patternByMessage.set(r.message,r);
+      const patterns = [...patternByMessage.values()];
+      if (patterns.length) {
+        const names=[...new Set(patterns.map(r=>r.message.match(/^([A-Z0-9]{1,30}USDT)/)?.[1]).filter(Boolean))];
+        const references=patterns.filter(r=>/potential .*breakout reference|breakout reference levels/i.test(r.message)).length;
+        const confirmed=patterns.filter(r=>/confirmed breakout signal/i.test(r.message)).length;
+        const kinds=[...new Set(patterns.map(r=>/RSI divergence/i.test(r.message)?'RSI divergence':/continuation signal/i.test(r.message)?'trend continuation':'breakout observation'))];
+        const caution=references?' Potential breakout references are not confirmed signals.':'';
+        retain('patterns:'+win,derived('patterns:'+win,patterns,'ANALYSIS',kinds.join(', ')+': '+patterns.length+' observation'+(patterns.length===1?'':'s')+(names.length?' across '+names.join(', '):'')+'.'+(confirmed?' Confirmed breakout signals: '+confirmed+'.':'')+caution).row);
+      }
+    }
+    for (const [at, items] of technical) {
+      const instruments = [...new Set(items.flatMap(r=>[...r.message.matchAll(/(?:for|across|on) ([A-Z0-9]{1,30}USDT)/g)].map(m=>m[1])))];
+      const counts = items.map(r=>r.message.match(/(?:for|across|on) (\d+) instruments?/i)?.[1]).filter(Boolean).map(Number);
+      const count = instruments.length || Math.max(0,...counts);
+      retain('technical:'+at,derived('technical:'+at,items,'ANALYSIS',
+        'Technical research batch completed: '+(count||'multiple')+' instrument'+(count===1?'':'s')+'; '+[...new Set(items.map(r=>r.message.split(' · ')[0].replace(/\.$/,'')))].join(', ')+'.').row);
+    }
+    for (const row of breadth.values()) retain('breadth:'+row.message,row);
+    for (const [key, items] of statuses) {
+      const row=derived(key,items,'STATUS',items[0].message+(items.length>1?' (repeated '+items.length+' times).':'' )).row;
+      retain(key,row);
+    }
+    return output.sort((a,b)=>timestamp(a.row.at)-timestamp(b.row.at));
+  };
 
   function renderStatus() {
     clearTimeout(statusTimer);
@@ -112,6 +252,7 @@
     const content = document.createElement('span');
     content.className = 'home-terminal-content';
     const message = document.createElement('span');
+    message.className = 'home-terminal-message';
     message.textContent = row.message;
     content.append(message);
     if (row.completed) {
@@ -124,28 +265,61 @@
     return element;
   }
 
-  function paint(keys, animate = false) {
+  function updateLine(element, row) {
+    const stamp = element.querySelector('time');
+    stamp.dateTime = new Date(row.at).toISOString();
+    stamp.textContent = time.format(Date.parse(row.at));
+    stamp.title = stamp.dateTime;
+    const category = element.querySelector('.home-terminal-category');
+    category.textContent = row.category;
+    element.dataset.category = row.category;
+    const content = element.querySelector('.home-terminal-content');
+    let message = content.querySelector('.home-terminal-message');
+    if (!message) {
+      message = [...content.children].find(child => !child.classList.contains('home-terminal-check'));
+      if (!message) message = document.createElement('span');
+      message.className = 'home-terminal-message';
+      if (!message.parentNode) content.prepend(message);
+    }
+    message.textContent = row.message;
+    const check = content.querySelector('.home-terminal-check');
+    if (row.completed && !check) {
+      const badge = document.createElement('span');
+      badge.className = 'home-terminal-check';
+      badge.setAttribute('aria-hidden', 'true');
+      content.append(badge);
+    } else if (!row.completed && check) check.remove();
+  }
+
+  function paint(animateFrom = Infinity) {
     const top = viewport.scrollTop;
     const anchor = following ? null : [...list.children].find(node =>
       node.offsetTop + node.offsetHeight > top);
     const offset = anchor?.offsetTop ?? 0;
     const created = [];
+    const visible = summarize([...history.values()]);
+    const visibleKeys = new Set(visible.map(item=>item.key));
     for (const [key, node] of rendered) {
-      if (!history.has(key)) {
+      if (!visibleKeys.has(key)) {
         node.remove();
         rendered.delete(key);
       }
     }
-    let next = null;
-    for (const [key, row] of history) {
+    let next = list.firstElementChild;
+    for (const {key,row} of visible.reverse()) {
       let node = rendered.get(key);
-      if (!node && keys.has(key)) {
+      const signature = JSON.stringify(row);
+      if (!node) {
         node = makeLine(row);
-        list.insertBefore(node, next);
-        rendered.set(key, node);
-        created.push(node);
+        node._activitySignature = signature;
+        rendered.set(key,node);
+        if (timestamp(row.at) >= animateFrom) created.push(node);
+      } else if (node._activitySignature !== signature) {
+        updateLine(node,row);
+        node._activitySignature = signature;
       }
-      if (node) next = node;
+      if (node === next) next = next.nextElementSibling;
+      else list.insertBefore(node,next);
     }
     empty.hidden = rendered.size > 0;
     if (following && active()) {
@@ -153,7 +327,7 @@
     } else if (anchor?.isConnected) {
       viewport.scrollTop = top + anchor.offsetTop - offset;
     }
-    if (animate) {
+    if (created.length && active() && !reducedMotion.matches) {
       const newest = list.firstElementChild;
       if (following && created.includes(newest)) {
         list.animate([{transform: 'translateY(-' + newest.offsetHeight + 'px)'}, {transform: 'none'}],
@@ -166,18 +340,6 @@
         ], {duration: 220, easing: 'steps(12, end)'});
       }
     }
-  }
-
-  function drain() {
-    if (!active() || !pending.size) return;
-    if (reducedMotion.matches) {
-      paint(pending);
-      pending.clear();
-      return;
-    }
-    const batch = pending;
-    pending = new Set();
-    paint(batch, true);
   }
 
   function recordEvents(rows, servedAt, animate, persist = true) {
@@ -199,24 +361,22 @@
     history = new Map([...previous, ...additions].sort((a, b) => timestamp(a[1].at) - timestamp(b[1].at)).slice(-maxEvents));
     if (history.size === previous.size && [...history.keys()].every(key => previous.has(key))) return;
 
-    const immediate = new Set();
-    for (const [key, row] of history) {
-      if (!additions.has(key)) continue;
-      if (animate && (!Number.isFinite(newest) || timestamp(row.at) >= newest)) pending.add(key);
-      else immediate.add(key);
-    }
-    pending = new Set([...history.keys()].filter(key => pending.has(key)));
-    // Keep history visible when a full rolling buffer replaces the old one.
-    if (!immediate.size && ![...rendered.keys()].some(key => history.has(key)) && pending.size) {
-      const key = pending.values().next().value;
-      pending.delete(key);
-      immediate.add(key);
-    }
-    if (immediate.size || rendered.size + pending.size > history.size) paint(immediate);
+    // Reconcile the projection once so an immediate paint cannot consume new rows.
+    paint(animate ? (Number.isFinite(newest) ? newest : -Infinity) : Infinity);
     if (persist) {
       try { localStorage.setItem(storageKey, JSON.stringify([...history.values()])); } catch {}
     }
-    drain();
+  }
+
+  function setMode(mode) {
+    if (!['summary','detailed','all'].includes(mode)) return;
+    displayMode = mode;
+    for (const button of modeButtons) {
+      const selected = button.dataset.activityMode === mode;
+      button.setAttribute('aria-pressed',String(selected));
+    }
+    try { localStorage.setItem(modeStorageKey,mode); } catch {}
+    paint();
   }
 
   function restore() {
@@ -226,6 +386,12 @@
       if (Array.isArray(rows) && rows.length <= maxEvents) recordEvents(rows, Date.now(), false, false);
     } catch {}
   }
+
+  try {
+    const savedMode=localStorage.getItem(modeStorageKey);
+    if (['summary','detailed','all'].includes(savedMode)) displayMode=savedMode;
+  } catch {}
+  for (const button of modeButtons) button.addEventListener('click',()=>setMode(button.dataset.activityMode));
 
   async function refresh() {
     if (!active() || request) return;
@@ -280,7 +446,6 @@
     if (active()) {
       if (following) viewport.scrollTop = 0;
       renderStatus();
-      drain();
       refresh();
     } else {
       clearTimeout(statusTimer);
@@ -320,5 +485,6 @@
   }, {passive: true});
   document.addEventListener('visibilitychange', sync);
   restore();
+  for (const button of modeButtons) button.setAttribute('aria-pressed',String(button.dataset.activityMode===displayMode));
   sync();
 })();

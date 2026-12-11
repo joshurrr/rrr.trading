@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="/v4-overview.css?v=20261019.overview-briefing">
 <script src="/asset-carousel.js?v=20261019.v4-rows" defer></script>
 <script src="/homepage-positions.js?v=20261211.sol-retention" defer></script>
-<script src="/homepage-research-terminal.js?v=20261208.research-batch" defer></script>
+<script src="/homepage-research-terminal.js?v=20261212.activity-modes" defer></script>
 <script src="/public-financial-snapshot.js?v=20261211.sol-retention" defer></script>
 <script src="/homepage-redesign-dashboard.js?v=20261208.independent-sparkline" defer></script>
 <script src="/homepage-performance.js?v=20261210.bybit-performance-retention" defer></script>
@@ -130,6 +130,11 @@
 <span class="home-terminal-status" role="status">CONNECTING</span>
 </div>
 <div class="home-terminal-footer"><span class="home-terminal-progress" aria-hidden="true"></span><span class="home-terminal-note">Connecting to research telemetry.</span><span class="home-terminal-cursor" aria-hidden="true"></span></div>
+<div class="home-terminal-modes" role="group" aria-label="Activity display mode">
+<button type="button" data-activity-mode="summary" aria-pressed="true">Summary</button>
+<button type="button" data-activity-mode="detailed" aria-pressed="false">Detailed</button>
+<button type="button" data-activity-mode="all" aria-pressed="false">All Activity</button>
+</div>
 </div>
 <div class="home-terminal-viewport" tabindex="0" role="region" aria-label="Worker and research activity in Brisbane time">
 <ol class="home-terminal-events"></ol>
