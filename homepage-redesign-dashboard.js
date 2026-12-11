@@ -87,16 +87,19 @@
   function readSampledTimeframes(breadth,now){
     const state=viewState(breadth&&{...breadth,state:'CURRENT'},now);
     return timeframes.map(([key,label])=>{
-      const frame=state==='CURRENT'?breadth.frames?.[key]:null;
-      const source=breadth?.source_at;
+      const current=breadth?.frames?.[key];
+      const retained=(!Number.isInteger(current?.valid)||current.valid<1)?current?.last_valid:null;
+      const frame=retained||current;
+      const frameState=retained?'STALE':state;
+      const source=frame?.source_at||breadth?.source_at;
       const tracked=frame?.tracked,covered=frame?.valid;
       if(!Number.isInteger(tracked)||!Number.isInteger(covered)||covered<1||covered>tracked||
         ![frame.bullish,frame.bearish,frame.neutral].every(n=>Number.isInteger(n)&&n>=0)||
         frame.bullish+frame.bearish+frame.neutral!==covered){
-        return {label,state,source,sampled:true,warming:frame?.status==='WARMING_UP'};
+        return {label,state:frameState,source,sampled:true,warming:!retained&&frame?.status==='WARMING_UP'};
       }
       const up=100*frame.bullish/tracked,down=100*frame.bearish/tracked;
-      return {label,state,source,sampled:true,baseline:frame.baseline_at,tracked,covered,up,down,
+      return {label,state:frameState,source,sampled:true,baseline:frame.baseline_at,tracked,covered,up,down,
         neutral:100*frame.neutral/tracked,missing:100*(tracked-covered)/tracked,
         tone:up>down?'positive':down>up?'negative':'neutral'};
     });
@@ -252,7 +255,7 @@
     }
     if(frame.sampled){
       card.title='Bybit ticker samples · '+date(frame.baseline)+' to '+date(source);
-      card.append(bar,node('small',covered+'/'+tracked+' covered'));
+      card.append(bar,node('small',(state==='STALE'?'Stale · ':'')+covered+'/'+tracked+' covered'));
       return card;
     }
     card.title='Covered / tracked Bybit research pool · '+covered+'/'+tracked+' · Closed '+date(source);
@@ -373,7 +376,7 @@
     const breadth=overview.breadth,b=breadth?.values||{},bs=viewState(breadth,now),up=num(b.rising_24h_pct),down=num(b.falling_24h_pct);
     const breadthOK=bs!=='UNAVAILABLE'&&['AVAILABLE','PARTIAL'].includes(breadth?.health)&&up!==null&&down!==null&&up>=0&&down>=0&&up+down<=100&&Number.isInteger(b.assets_included)&&b.assets_included>0;
     const daily=breadthOK?{up,down,state:bs,partial:breadth.health==='PARTIAL',source:breadth.source_at}:null;
-    const intraday=Object.hasOwn(overview,'sampled_breadth')
+    const intraday=Object.hasOwn(overview,'sampled_breadth')&&overview.sampled_breadth
       ? readSampledTimeframes(overview.sampled_breadth,now)
       : readTimeframes(overview.crypto_breadth,now);
     window.HomeResearchTerminal?.recordMarketContext(intraday, now);

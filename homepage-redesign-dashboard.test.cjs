@@ -11,7 +11,7 @@ class Element {
  removeAttribute(k){delete this.attrs[k];}
  querySelector(selector){return this.children.find(child=>'.'+child.className===selector)||null;}
 }
-async function scenario({failure=false,tickerMissing=false,tickerExpired=false,count=0,missing=false,retained=false,stale=false,fearStale=false,sampled=false}={}){
+async function scenario({failure=false,tickerMissing=false,tickerExpired=false,count=0,missing=false,retained=false,stale=false,fearStale=false,sampled=false,staleSampled=false,sampledNull=false}={}){
  const nodes=new Map(),listeners={},requests=[],renders=[];
  for(const id of ['v4-overview','home-market-cards','home-market-updated','home-market-pulse',
    ...['daily','coverage','source','condition','condition-title','condition-note','frames','summary'].map(key=>'home-pulse-'+key)])nodes.set(id,new Element());
@@ -25,9 +25,12 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
  if(tickerExpired)for(const item of Object.values(data.market_prices))item.expires_at=new Date(Date.now()-1).toISOString();
  if(missing)data.overview={};
  if(stale){data.overview.breadth.expires_at=new Date(Date.now()-1).toISOString();}
- if(sampled)data.overview.sampled_breadth={...observed,version:'bybit-market-breadth-v2',frames:{
+ if(sampledNull){data.overview.sampled_breadth=null;data.overview.crypto_breadth={...observed,tracked:4,frames:Object.fromEntries(['5m','15m','1h','4h'].map(tf=>[tf,{up_pct:50,down_pct:25,covered:3}]))};}
+ if(sampled)data.overview.sampled_breadth={...observed,expires_at:staleSampled?new Date(Date.now()-1).toISOString():expires,version:'bybit-market-breadth-v2',frames:{
    '5m':{tracked:4,valid:2,bullish:1,bearish:0,neutral:1,baseline_at:at,status:'PARTIAL'},
-   '15m':{tracked:4,valid:0,bullish:0,bearish:0,neutral:0,status:'WARMING_UP'}}};
+   '15m':{tracked:4,valid:0,bullish:0,bearish:0,neutral:0,status:'WARMING_UP',...(staleSampled?{last_valid:{tracked:4,valid:3,bullish:2,bearish:1,neutral:0,status:'PARTIAL',source_at:at,observed_at:at,expires_at:new Date(Date.now()-1).toISOString(),baseline_at:at}}:{})},
+   '1h':{tracked:4,valid:2,bullish:1,bearish:1,neutral:0,baseline_at:at,status:'PARTIAL'},
+   '4h':{tracked:4,valid:4,bullish:2,bearish:1,neutral:1,baseline_at:at,status:'AVAILABLE'}}};
  if(fearStale)data.overview.fear_greed.state='STALE';
  if(!missing)data.overview.nasdaq.frames={'15m':{state:'AVAILABLE',return_pct:-0.7,direction:'FALLING'}};
  const window={addEventListener:(type,fn)=>(listeners[type]??=[]).push(fn),dispatchEvent:e=>(listeners[e.type]||[]).forEach(fn=>fn(e)),HomeDemoPositions:{render:(value,loading)=>{renders.push({value,loading});window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data:value,diagnostics:{display:retained?'RETAINED':'CURRENT'}}});}}};window.parent=window;window.PublicFinancialSnapshot={Cache:class{accept(value){this.value=value;return true;}fail(){this.value=null;}display(){return {data:this.value||null,diagnostics:{state:this.value?'CURRENT':'API_UNAVAILABLE'}};}}};
@@ -42,13 +45,19 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
  assert.deepEqual(cards.map(card=>card.children[0].textContent),['BTC','ETH','QQQUSDT · ETF perp','Fear & Greed']);
  const [btcCard,ethCard,nasdaq,fear]=cards;
  if(sampled){
-   const [short,warming]=nodes.get('home-pulse-frames').children;
+   const [short,warming,hour,fourHour]=nodes.get('home-pulse-frames').children;
+   assert.equal(nodes.get('home-pulse-frames').children.length,4,'all four timeframe cards render');
    assert.equal(short.children[1].children.find(item=>item.dataset.kind==='neutral').style.flexBasis,'25%');
    assert.equal(short.children[1].children.find(item=>item.dataset.kind==='missing').style.flexBasis,'50%');
-   assert.equal(warming.children[1].textContent,'Building ticker history');
+   if(staleSampled){assert.equal(warming.children[0].children[1].textContent,'50% / 25%');assert.equal(warming.children[2].textContent,'Stale · 3/4 covered');}
+   else assert.equal(warming.children[1].textContent,'Building ticker history');
+   assert.match(hour.children[0].children[1].textContent,/25%/);
+   assert.match(fourHour.children[0].children[1].textContent,/50%/);
+   if(staleSampled)assert.equal(short.children[2].textContent,'Stale · 2/4 covered','stale sample is retained and labeled');
    assert.match(nodes.get('home-pulse-source').textContent,/Bybit ticker sample/);
    assert.equal(nodes.get('home-pulse-summary').children[0].children[0].textContent,' (partial coverage)');
  }
+ if(sampledNull)assert.match(nodes.get('home-pulse-frames').children[0].children[0].children[1].textContent,/%/,'null new-field response retains compatible legacy breadth');
  const daily=nodes.get('home-pulse-daily'),coverage=nodes.get('home-pulse-coverage');
  if(failure||missing){assert(cards.every(card=>card.children[1].textContent==='Unavailable'));}
  else{
@@ -84,7 +93,7 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
 }
 (async()=>{
  await scenario();
- await scenario({sampled:true});await scenario({tickerMissing:true});await scenario({tickerExpired:true});
+ await scenario({sampled:true});await scenario({sampled:true,staleSampled:true});await scenario({sampledNull:true});await scenario({tickerMissing:true});await scenario({tickerExpired:true});
  await scenario({count:1});await scenario({failure:true});await scenario({missing:true,count:1});await scenario({retained:true});await scenario({stale:true});await scenario({fearStale:true});
  const html=fs.readFileSync('index.html','utf8');
  for(const name of ['script.js','candidate-progress.js','trading-universe.js','v3-generation.js'])assert(!html.includes('src="'+name)&&!html.includes('src="/'+name),name+' removed from homepage');
