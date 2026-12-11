@@ -289,7 +289,12 @@
 #home #v4-overview .home-market-strip .home-pulse-condition[data-tone="negative"] svg {
   transform: scaleY(-1);
 }
-#home #v4-overview .home-market-strip .home-pulse-condition[data-tone="neutral"] svg { display: none; }
+#home #v4-overview .home-market-strip .home-pulse-condition[data-tone="sampled"] {
+  --pulse-tone: var(--market-cyan);
+  border-color: #2a657a;
+  background: #0a202c;
+}
+#home #v4-overview .home-market-strip .home-pulse-condition:is([data-tone="neutral"],[data-tone="sampled"]) svg { display: none; }
 #home #v4-overview .home-market-strip .home-pulse-condition[data-tone="mixed"] .home-pulse-direction,
 #home #v4-overview .home-market-strip .home-pulse-condition:not([data-tone="mixed"]) .home-pulse-mixed { display: none; }
 #home #v4-overview .home-market-strip .home-pulse-condition strong {

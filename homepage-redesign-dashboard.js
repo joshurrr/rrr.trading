@@ -286,8 +286,10 @@
       total.title='Source · '+date(daily.source);
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
+    const sampledCurrent=intraday.sampled&&daily?.state==='CURRENT'&&!daily.partial&&
+      frames.every(frame=>frame.state==='CURRENT'&&frame.covered>0);
     const [tone,title,note]=intraday.sampled
-      ? ['neutral','SAMPLED CRYPTO BREADTH','Intraday returns compare ticker samples for up to 200 liquid contracts. The 24h reading covers eligible Bybit crypto perpetuals.']
+      ? [sampledCurrent?'sampled':'neutral','SAMPLED CRYPTO BREADTH','Intraday returns compare ticker samples for up to 200 liquid contracts. The 24h reading covers eligible Bybit crypto perpetuals.']
       : breadthCondition(daily,frames,assets||[]);
     const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
