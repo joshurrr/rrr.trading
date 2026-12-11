@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="/v4-overview.css?v=20261019.overview-briefing">
 <script src="/asset-carousel.js?v=20261019.v4-rows" defer></script>
 <script src="/homepage-positions.js?v=20261211.sol-retention" defer></script>
-<script src="/homepage-research-terminal.js?v=20261212.activity-modes" defer></script>
+<script src="/homepage-research-terminal.js?v=20261212.activity-header" defer></script>
 <script src="/public-financial-snapshot.js?v=20261211.sol-retention" defer></script>
 <script src="/homepage-redesign-dashboard.js?v=20261208.independent-sparkline" defer></script>
 <script src="/homepage-performance.js?v=20261210.bybit-performance-retention" defer></script>
@@ -52,7 +52,7 @@
 <link rel="stylesheet" href="/homepage-trade-history.css?v=20261030.bounded-history1">
 <link rel="stylesheet" href="/homepage-performance.css?v=20261115.win-rate">
 <link rel="stylesheet" href="/homepage-layout.css?v=20261130.position-grid">
-<link rel="stylesheet" href="/homepage-positions.css?v=20261207.research-radar">
+<link rel="stylesheet" href="/homepage-positions.css?v=20261212.activity-header">
 <link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261130.banner-clock">
 <script type="application/ld+json">
 {
@@ -125,15 +125,15 @@
 <span class="home-position-logo home-terminal-logo" aria-hidden="true">
 <svg class="home-terminal-radar" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><g class="home-terminal-radar-sweep"><path d="M12 12V4a8 8 0 0 1 7.2 4.5Z" fill="currentColor" stroke="none" opacity=".22"/><path d="M12 12V4"/></g></svg>
 </span>
-<h3 id="home-terminal-title" title="Research activity summaries. Retained SOL assessments are available in Asset Analysis.">Researching next trade</h3>
-<span id="home-terminal-executed" class="home-terminal-executed" role="status" hidden>TRADE EXECUTED</span>
+<h3 id="home-terminal-title">Research activity</h3>
 <span class="home-terminal-status" role="status">CONNECTING</span>
 </div>
-<div class="home-terminal-footer"><span class="home-terminal-progress" aria-hidden="true"></span><span class="home-terminal-note">Connecting to research telemetry.</span><span class="home-terminal-cursor" aria-hidden="true"></span></div>
+<p class="home-terminal-note" hidden></p>
 <div class="home-terminal-modes" role="group" aria-label="Activity display mode">
 <button type="button" data-activity-mode="summary" aria-pressed="true">Summary</button>
 <button type="button" data-activity-mode="detailed" aria-pressed="false">Detailed</button>
 <button type="button" data-activity-mode="all" aria-pressed="false">All Activity</button>
+<span id="home-terminal-executed" class="home-terminal-executed" role="status" hidden>TRADE EXECUTED</span>
 </div>
 </div>
 <div class="home-terminal-viewport" tabindex="0" role="region" aria-label="Worker and research activity in Brisbane time">

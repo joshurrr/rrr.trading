@@ -73,13 +73,13 @@ for (const count of [0, 1, 2, 6]) {
     ] }));
     const grid = page.locator('#home-position-list');
     const positions = grid.locator('.home-position');
-    const terminal = grid.getByRole('article', { name: 'Researching next trade' });
+    const terminal = grid.locator('#home-research-terminal');
     await expect(positions).toHaveCount(count);
     await expect(terminal).toBeVisible();
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
-    const note = terminal.locator('.home-terminal-note');
-    await expect(note).toContainText('Scheduled AI window in');
+    const title = terminal.locator('#home-terminal-title');
+    await expect(title).toContainText('Next AI analysis in');
     await expect(terminal).not.toContainText('Table talk');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
@@ -125,7 +125,7 @@ for (const count of [0, 1, 2, 6]) {
       expect(cards[index].y).toBeGreaterThanOrEqual(cards[index - 1].y + cards[index - 1].height);
     }
     expect(await grid.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
-    await expect(note).toHaveCount(1);
+    await expect(title).toHaveCount(1);
     await expect.poll(() => terminal.getByRole('region').evaluate(node => node.scrollTop)).toBe(0);
     if (count === 1) {
       near(cards[0].height, cards[1].height);
@@ -163,20 +163,20 @@ test('terminal shows a full-width red banner for confirmed SOL credit exhaustion
   expect(errors).toEqual([]);
 });
 
-test('research status sits below the heading and the activity viewport fills the remaining panel', async ({ page }) => {
+test('the countdown sits in the heading and the activity viewport fills the remaining panel', async ({ page }) => {
   await setup(page, 0, () => activity());
   const terminal = page.locator('#home-research-terminal');
   const header = terminal.locator('.home-terminal-header');
-  const statusRow = terminal.locator('.home-terminal-footer');
-  const note = terminal.locator('.home-terminal-note');
+  const tabs = terminal.getByRole('group', {name:'Activity display mode'});
+  const title = terminal.locator('#home-terminal-title');
   const viewport = terminal.getByRole('region');
-  await expect(note).toContainText('Scheduled AI window in');
-  const countdown = note.locator('.home-terminal-countdown');
+  await expect(title).toContainText('Next AI analysis in');
+  const countdown = title.locator('.home-terminal-countdown');
   await expect(countdown).toHaveText(/^\d{2}:\d{2}$/);
   await expect(countdown).toHaveCSS('color', 'rgb(102, 221, 243)');
   await expect(terminal).not.toContainText('Table talk');
-  await expect(note).toHaveCount(1);
-  await expect(note).toHaveCSS('font-size', '12px');
+  await expect(title).toHaveCount(1);
+  await expect(countdown).toHaveCSS('font-variant-numeric', 'tabular-nums');
   await expect(terminal.locator('.home-terminal-status')).toHaveCSS('font-size', '11px');
   await expect(terminal.locator('.home-terminal-radar-sweep')).toHaveCSS('animation-name', 'home-terminal-radar-sweep');
   const statusDotAnimation = await terminal.locator('.home-terminal-status').evaluate(node =>
@@ -185,11 +185,13 @@ test('research status sits below the heading and the activity viewport fills the
   for (const width of [1440, 390]) {
     await page.setViewportSize({width, height:900});
     const headingBox = await bounds(header);
-    const noteBox = await bounds(note);
-    const statusBox = await bounds(statusRow);
+    const titleBox = await bounds(title);
+    const tabsBox = await bounds(tabs);
     const viewportBox = await bounds(viewport);
-    expect(noteBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
-    expect(statusBox.y).toBeLessThan(viewportBox.y);
+    expect(tabsBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+    expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual(viewportBox.y);
+    const indicatorBox = await bounds(terminal.locator('.home-terminal-status'));
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(indicatorBox.x);
     expect(viewportBox.height).toBeGreaterThan(100);
     await terminal.screenshot({path:`.runtime/home-research-radar-${width === 390 ? 'mobile' : 'desktop'}.png`});
   }
@@ -198,6 +200,40 @@ test('research status sits below the heading and the activity viewport fills the
   const reducedMotionDotAnimation = await terminal.locator('.home-terminal-status').evaluate(node =>
     getComputedStyle(node, '::before').animationName);
   expect(reducedMotionDotAnimation).toBe('none');
+});
+
+test('the heading follows verified research states and advances the countdown', async ({ page }) => {
+  await page.clock.install();
+  let phase = 'RESEARCHING';
+  let note = 'Research window in progress.';
+  await setup(page, 0, () => activity({phase, note, poll_interval_seconds:5}));
+  const terminal = page.locator('#home-research-terminal');
+  const title = terminal.getByRole('heading');
+  const countdown = title.locator('.home-terminal-countdown');
+  await expect(title).toHaveText('Researching next trade');
+  await expect(terminal.locator('.home-terminal-note')).toBeHidden();
+
+  phase = 'WAITING';
+  note = 'Research cycle complete.';
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText(/^Next AI analysis in \d{2}:\d{2}$/);
+  const seconds = text => text.split(':').reduce((total, value) => total * 60 + Number(value), 0);
+  const before = seconds(await countdown.textContent());
+  await page.clock.runFor(1000);
+  expect(seconds(await countdown.textContent())).toBe(before - 1);
+
+  for (const [nextPhase, nextNote, expected] of [
+    ['WAITING', 'Research cycle complete. · New entries paused because all position slots are occupied or reserved.', 'Position capacity reached'],
+    ['WAITING', 'Research cycle complete. · New entries paused while no verified collateral is available.', 'Awaiting available capital'],
+    ['DEGRADED', 'Trading worker unavailable.', 'Trading worker unavailable'],
+    ['DISABLED', 'The trading worker reports that trading is disabled.', 'Trading paused'],
+  ]) {
+    phase = nextPhase;
+    note = nextNote;
+    await page.clock.fastForward(5001);
+    await expect(title).toHaveText(expected);
+    await expect(countdown).toHaveCount(0);
+  }
 });
 
 test('terminal filters routine Bybit price coverage pulses', async ({ page }) => {
@@ -220,7 +256,7 @@ test('terminal status follows research phase and retains protection warnings in 
     events:[warning]}));
   const terminal=page.locator('#home-research-terminal');
   await expect(terminal.getByRole('status')).toHaveText('LIVE');
-  await expect(terminal.locator('.home-terminal-note')).toHaveText('Research window in progress.');
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
   await expect(terminal.locator('li')).toContainText('Position protection reported partial coverage.');
   await expect(terminal.locator('li')).not.toContainText('Protection worker completed');
   phase='DEGRADED'; note='Trading worker reported failed live checks.';
@@ -357,7 +393,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
     return { text: row.textContent, offset: row.offsetTop - node.scrollTop };
   });
   await expect(status).toHaveText('LIVE');
-  await expect(terminal).toContainText(/Scheduled AI window in 0[23]:\d{2}/);
+  await expect(terminal).toContainText(/Next AI analysis in 0[23]:\d{2}/);
   await expect(entries).toHaveCount(19);
   await expect(terminal).toContainText(html);
   await expect(terminal.locator('img')).toHaveCount(0);
@@ -372,7 +408,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
   reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress.', next_assessment_at: null,
     events: [...batch, batch[0]] });
   await page.clock.fastForward(5001);
-  await expect(terminal.locator('.home-terminal-progress')).toBeVisible();
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
   await expect(entries).toHaveCount(22);
   await expect(entries.nth(0)).toContainText('fixture 20');
   await expect(entries.nth(1)).toContainText('fixture 19');
@@ -394,8 +430,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
   }, events: [...batch, newLine] });
   await page.clock.fastForward(15001);
   await expect(status).toHaveText('LIVE');
-  await expect(terminal.locator('.home-terminal-note')).toHaveText('Research window in progress.');
-  await expect(terminal.locator('.home-terminal-cursor')).toBeVisible();
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
   await expect(entries.first()).toContainText('ETHUSDT');
   expect(await readingPosition()).toEqual(previousReadingPosition);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(4);

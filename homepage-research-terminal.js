@@ -9,6 +9,7 @@
   const viewport = terminal.querySelector('.home-terminal-viewport');
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
+  const heading = terminal.querySelector('#home-terminal-title');
   const note = terminal.querySelector('.home-terminal-note');
   const modeButtons = [...terminal.querySelectorAll('[data-activity-mode]')];
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
@@ -198,6 +199,7 @@
     let label = 'CONNECTING';
     let message = 'Connecting to research telemetry.';
     let phase = '';
+    let countdown = '';
     if (failed || telemetry?.availability === 'UNAVAILABLE') {
       label = 'UNAVAILABLE';
       message = failed ? 'Research feed unavailable. Retrying.' : 'Waiting for worker observations.';
@@ -212,8 +214,7 @@
         const remaining = telemetry.nextAssessmentAt - now;
         if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
           const seconds = Math.ceil(remaining / 1000);
-          const countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-          message = message.replace(/\.$/, '') + ' · Scheduled AI window in ' + countdown;
+          countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
           delay = Math.min(delay, remaining % 1000 || 1000);
         }
       } else {
@@ -226,17 +227,35 @@
     terminal.dataset.state = label;
     terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
-    const displayMessage = present(message);
-    const countdown = /( · Scheduled AI window in )(\d{2}:\d{2})$/.exec(displayMessage);
-    if (countdown && note.textContent !== displayMessage) {
-      const highlight = document.createElement('span');
-      highlight.className = 'home-terminal-countdown';
-      highlight.textContent = countdown[2];
-      note.replaceChildren(document.createTextNode(displayMessage.slice(0, countdown.index) + countdown[1]), highlight);
-    } else if (!countdown && note.textContent !== displayMessage) {
-      note.textContent = displayMessage;
+    let title = 'Research activity';
+    const messages = message.split(' · ');
+    const includes = text => messages.includes(text);
+    if (current) {
+      if (includes('Trading worker unavailable.')) title = 'Trading worker unavailable';
+      else if (phase === 'DISABLED') title = 'Trading paused';
+      else if (includes('New entries paused because all position slots are occupied or reserved.')) title = 'Position capacity reached';
+      else if (includes('New entries paused while no verified collateral is available.')) title = 'Awaiting available capital';
+      else if (phase === 'RESEARCHING') title = 'Researching next trade';
+      else if (countdown) title = 'Next AI analysis in';
     }
-    note.title = note.textContent;
+    if (title === 'Next AI analysis in') {
+      let digits = heading.querySelector('.home-terminal-countdown');
+      if (!digits) {
+        digits = document.createElement('span');
+        digits.className = 'home-terminal-countdown';
+        heading.replaceChildren(document.createTextNode(title + ' '), digits);
+      }
+      digits.textContent = countdown;
+    } else if (heading.textContent !== title) {
+      heading.textContent = title;
+    }
+
+    const routine = ['Connecting to research telemetry.', 'Research cycle complete.',
+      'Research window in progress.', 'Waiting for new research activity.'];
+    const detail = present(messages.filter(part => !routine.includes(part) &&
+      !(title === 'Trading worker unavailable' && part === 'Trading worker unavailable.')).join(' · '));
+    if (note.textContent !== detail) note.textContent = detail;
+    note.hidden = !detail;
   }
 
   function makeLine(row) {
