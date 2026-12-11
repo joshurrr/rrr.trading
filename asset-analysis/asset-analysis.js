@@ -415,20 +415,38 @@
     paintResearchMemory(memorySection,memory);
     body.append(memorySection);
     const canonical=node('details',undefined,'aa-evidence');canonical.append(node('summary','Canonical backend observations'),node('pre',JSON.stringify(data?.canonical_observations||{status:'UNAVAILABLE'},null,2),'aa-technical-json'));body.append(canonical);
-    let p, inventoryAsOf=0, candleRows=null, candleFrame=null, chartWidth=0, chartHeight=0;
+    let p, inventoryAsOf=0, candleData=null, candleFrame=null, chartWidth=0, chartHeight=0;
     const timeframeLabel = frame => ({'15':'15m','60':'1h','240':'4h'})[frame] || frame;
     const paintChart = () => {
       chartWidth=chart.clientWidth;chartHeight=chart.clientHeight;
-      drawCandles(chart,candleRows,p,timeframeLabel(candleFrame));
+      drawCandles(chart,candleData.candles,p,timeframeLabel(candleFrame));
+      chartSection.querySelector('h3').textContent=freshness(candleData)==='STALE'?'Price chart · STALE':'Price chart';
     };
     chartObserver=new ResizeObserver(()=>{
-      if(candleRows&&candleFrame===chartFrame&&(chartWidth!==chart.clientWidth||chartHeight!==chart.clientHeight))paintChart();
+      if(candleData&&candleFrame===chartFrame&&(chartWidth!==chart.clientWidth||chartHeight!==chart.clientHeight))paintChart();
     });
     chartObserver.observe(chart);
     const isCurrentOverview=()=>version===overviewVersion&&panel.isConnected&&!panel.hidden&&activeTab===0&&
       selected?.identity?.exchange===a.identity.exchange&&selected?.identity?.instrument_id===symbol&&
       selected?.identity?.instrument_type===a.identity.instrument_type;
-    const loadCandles=async()=>{const current=version,frame=chartFrame,label=timeframeLabel(frame);try{const url=API+'asset-candles/'+encodeURIComponent(symbol)+'?interval='+encodeURIComponent(frame),response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('candles');const saved=await response.json();if(saved.version!=='asset-candles-read-v1'||saved.state!=='CURRENT'||saved.identity?.instrument_id!==symbol||saved.timeframe!==label||!Array.isArray(saved.candles))throw Error('candles');if(!isCurrentOverview()||current!==overviewVersion||frame!==chartFrame)return;candleRows=saved.candles;candleFrame=frame;paintChart();}catch{if(isCurrentOverview()&&current===overviewVersion&&frame===chartFrame){candleRows=null;drawCandles(chart,[],p,label);}}};
+    const loadCandles=async()=>{
+      const frame=chartFrame,label=timeframeLabel(frame);
+      candleData=null;
+      chartSection.querySelector('h3').textContent='Price chart';
+      chart.replaceChildren(node('p','Loading candle data...','aa-note'));
+      try {
+        const url=API+'asset-candles/'+encodeURIComponent(symbol)+'?interval='+encodeURIComponent(frame);
+        const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+        if(!response.ok)throw Error('candles');
+        const saved=await response.json();
+        if(saved.version!=='asset-candles-read-v1'||!['CURRENT','STALE'].includes(saved.state)||
+          saved.identity?.instrument_id!==symbol||saved.timeframe!==label||!Array.isArray(saved.candles))throw Error('candles');
+        if(!isCurrentOverview()||frame!==chartFrame)return;
+        candleData=saved;candleFrame=frame;paintChart();
+      } catch {
+        if(isCurrentOverview()&&frame===chartFrame){candleData=null;drawCandles(chart,[],p,label);}
+      }
+    };
     async function loadPosition(){
       let inventory=null;
       try {
@@ -497,7 +515,7 @@
           positionSummary.hidden=false;
         } else {pos.textContent='POSITION DATA UNAVAILABLE';positionSummary.hidden=true;}
       }
-    if(candleRows&&candleFrame===chartFrame)paintChart();
+    if(candleData&&candleFrame===chartFrame)paintChart();
     }
     loadCandles();loadPosition();positionRefreshTimer=setInterval(loadPosition,30000);
   }

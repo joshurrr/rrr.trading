@@ -164,8 +164,8 @@
   background:#35141c; color:#ff6676; text-align:center; font-size:14px; font-weight:800;
 }
 #home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:5px; border-bottom:1px solid #174254; }
-#home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#adecf8; }
-#home .home-terminal-radar-sweep { transform-origin:12px 12px; animation:home-terminal-radar-sweep 3.6s linear infinite; }
+#home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#66ddf3; }
+#home .home-terminal-radar-sweep { transform-origin:center; }
 #home #v4-overview .home-terminal-header h3 { flex:1; min-width:0; margin:0; color:var(--text); font-size:clamp(16px,10cqi,22px); line-height:1.2; overflow-wrap:anywhere; }
 #home :is(.home-terminal-status,.home-terminal-executed,.home-terminal-viewport) { font-family:ui-monospace,Consolas,"Liberation Mono",monospace; }
 #home .home-terminal-indicators { position:relative; text-align:right; min-width:8ch; align-self:flex-start; }
@@ -201,9 +201,11 @@
 #home .home-terminal-note { margin:0; padding:0 0 4px; color:#a6c4d2; font-size:12px; overflow-wrap:anywhere; }
 @keyframes home-terminal-pulse { 50% { opacity:.32; } }
 @keyframes home-terminal-radar-sweep { to { transform:rotate(1turn); } }
+@media (prefers-reduced-motion:no-preference) {
+  #home .home-research-terminal[data-state="LIVE"][data-phase="RESEARCHING"] .home-terminal-radar-sweep { animation:home-terminal-radar-sweep 2s linear infinite; }
+}
 @media (prefers-reduced-motion:reduce) {
-  #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before,
-  #home .home-terminal-radar-sweep { animation:none; }
+  #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before { animation:none; }
 }
 @container (max-width:420px) {
   #home #v4-overview .home-terminal-header h3 { min-height:2.4em; display:block; align-content:center; }

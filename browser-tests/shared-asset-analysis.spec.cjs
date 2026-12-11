@@ -36,7 +36,7 @@ test('all asset modals use the full browser viewport across homepage and Explore
     if(url.includes('/asset-candles/')){
       const requestUrl=new URL(url),symbol=requestUrl.pathname.split('/').at(-1),interval=requestUrl.searchParams.get('interval');
       const frame=({'15':'15m','60':'1h','240':'4h'})[interval];
-      return route.fulfill({json:{version:'asset-candles-read-v1',state:'CURRENT',
+      return route.fulfill({json:{version:'asset-candles-read-v1',state:interval==='60'?'STALE':'CURRENT',
         identity:{exchange:'bybit',instrument_id:symbol,instrument_type:'linear_perpetual'},timeframe:frame,
         candles:Array.from({length:20},(_,i)=>({time:Date.now()-(20-i)*Number(interval)*60000,open:65000,high:65200,low:64800,close:65000}))}});
     }
@@ -153,6 +153,7 @@ test('all asset modals use the full browser viewport across homepage and Explore
           await response;
           await expect(button).toHaveAttribute('aria-pressed','true');
           await expect(modal.locator('.aa-chart svg')).toHaveAttribute('aria-label',new RegExp(label));
+          await expect(modal.locator('.aa-chart-panel h3')).toHaveText(interval==='60'?'Price chart · STALE':'Price chart');
         }
       }
       for (const name of tabs.slice(1)) {
