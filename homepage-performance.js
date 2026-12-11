@@ -74,6 +74,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
         statisticsComplete,
         openStale:staleNet,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
+        positionLimit:Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
         longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
     }
@@ -92,9 +93,17 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
     const retained=diagnostics?.display==='RETAINED', key=JSON.stringify([result,retained]);
     if(key===signature)return;signature=key;
     for(const [id,value] of [['net',result.net],['open',result.open],['positions',result.positions],['closed',result.count],['fees',result.fees]]){
-      const target=$('performance-'+id);target.textContent=['net','open','fees'].includes(id)?(id==='fees'?money(value).replace(/^\+/,''):money(value)):value===null?'Unavailable':String(value)+(id==='positions'?(result.stale?' Last Seen':' Active'):'');target.dataset.tone=id==='fees'?'neutral':tone(value);
+      const target=$('performance-'+id);
+      target.textContent=['net','open','fees'].includes(id)?(id==='fees'?money(value).replace(/^\+/,''):money(value)):
+        value===null?'Unavailable':id==='positions'?(String(value)+(result.positionLimit===null?'':' / '+result.positionLimit)+(result.stale?' Last Seen':' Active')):String(value);
+      target.dataset.tone=id==='fees'?'neutral':tone(value);
     }
-    $('performance-positions-note').textContent=result.positions===null?'Inventory unavailable':'Verified Bybit positions';
+    const positionsNote=$('performance-positions-note');
+    if(result.positions===null){positionsNote.textContent='Inventory unavailable';positionsNote.dataset.tone='neutral';}
+    else if(result.stale){positionsNote.textContent='Last verified inventory';positionsNote.dataset.tone='neutral';}
+    else if(result.positionLimit===null){positionsNote.textContent='Position limit unavailable';positionsNote.dataset.tone='neutral';}
+    else if(result.positions>=result.positionLimit){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
+    else{positionsNote.textContent=(result.positionLimit-result.positions)+' available';positionsNote.dataset.tone='neutral';}
 const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';

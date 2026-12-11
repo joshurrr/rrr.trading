@@ -9,5 +9,6 @@
 #home .home-performance-strip :is(#performance-net,#performance-open){font-size:19px}
 #home #v4-overview .home-performance-strip small{display:block;font-size:10px;color:#aabccc;line-height:1.4;margin-top:3px}
 #home .home-performance-strip [data-tone=up]{color:#3ef0be}#home .home-performance-strip [data-tone=down]{color:#ff6b83}
+#home .home-performance-strip [data-tone=limit]{color:#f1c36d}
 @media(max-width:800px){#home .home-performance-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 0}}
 @media(max-width:520px){#home #v4-overview>#home-trading-performance{padding:12px}#home .home-performance-strip{grid-template-columns:repeat(2,minmax(0,1fr))}#home .home-performance-strip strong{font-size:15px}}
