@@ -79,6 +79,9 @@
 #home #v4-overview #home-demo-positions .home-position:nth-child(3n+2) { border-color:#9d54d3; }
 #home #v4-overview #home-demo-positions .home-position:focus-visible { outline:2px solid #80e8ff; outline-offset:3px; }
 #home #v4-overview #home-demo-positions .home-position-identity { gap:8px; }
+#home #v4-overview #home-demo-positions .home-position-label-row { display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; min-width:0; }
+#home #v4-overview #home-demo-positions .home-position-instrument { color:#fff; font-size:10px; font-weight:600; overflow-wrap:anywhere; }
+#home #v4-overview #home-demo-positions .home-position-label-row .home-position-type { margin-top:3px; }
 #home #v4-overview #home-demo-positions .home-position-logo,
 #home #v4-overview #home-demo-positions .home-position-image,
 #home #v4-overview #home-demo-positions .home-position-monogram { width:36px; height:36px; }
