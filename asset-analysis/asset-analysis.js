@@ -1,6 +1,12 @@
 "use strict";
 // Read-only saved Bybit Live evidence. No collection or AI requests.
 (() => {
+  const verifiedNames = {
+    AKEUSDT:['Akedo','akedo'], JCTUSDT:['Janction','janction'], BTCUSDT:['Bitcoin','bitcoin'],
+    ETHUSDT:['Ethereum','ethereum'], SOLUSDT:['Solana','solana'], XRPUSDT:['XRP','xrp'],
+    ADAUSDT:['Cardano','cardano'], DOGEUSDT:['Dogecoin','dogecoin'],
+    LINKUSDT:['Chainlink','chainlink'], UAIUSDT:['UnifAI Network','unifai-network'], ZECUSDT:['Zcash','zcash']
+  };
   let cachedEvidence=null, pendingEvidence=null, cachedAt=0, evidenceAt=-Infinity;
   const savedAssessments=new Map();
   const instrumentKey=id=>[id.exchange,id.instrument_id,id.instrument_type].join(':');
@@ -43,13 +49,7 @@
   let chartObserver;
   const node = (tag, text, cls) => { const el=document.createElement(tag); if(text!==undefined) el.textContent=String(window.AITerminology?.present(text)??text); if(cls) el.className=cls; return el; };
   // CoinGecko artwork matched to the underlying Bybit linear contracts.
-  const identities = {
-    AKEUSDT:['Akedo','akedo'], JCTUSDT:['Janction','janction'],
-    BTCUSDT:['Bitcoin','bitcoin'], ETHUSDT:['Ethereum','ethereum'],
-    SOLUSDT:['Solana','solana'], XRPUSDT:['XRP','xrp'],
-    ADAUSDT:['Cardano','cardano'], DOGEUSDT:['Dogecoin','dogecoin'],
-    LINKUSDT:['Chainlink','chainlink'], UAIUSDT:['UnifAI Network','unifai-network']
-  };
+  const identities = verifiedNames;
   function paintLogo(container,symbol,identity) {
     const asset=identity?.exchange==='bybit' && identity.instrument_type==='linear_perpetual'
       ? identities[identity.instrument_id] : undefined;
@@ -68,7 +68,7 @@
     if(!banner)return;
     const name=paintLogo(banner.querySelector('.aa-logo'),symbol,a?.identity);
     banner.querySelector('.aa-identity-ticker').textContent=symbol;
-    banner.querySelector('.aa-identity-name').textContent=name===symbol?'':name;
+    banner.querySelector('.aa-identity-name').textContent=name&&name!==symbol?name:a?.identity?.name||'';
     const meta=banner.querySelector('.aa-identity-meta');
     meta.replaceChildren();
     banner.querySelector('.aa-header-quote')?.remove();
@@ -77,7 +77,8 @@
     const context=array(a.positions).length?'Current Bybit Live position':a.historical_only?'Bybit Live trade history':a.trading_universe_member?'Saved trading universe':'Bybit Live asset record';
     const badge=node('span',status,'aa-identity-badge');
     badge.dataset.freshness=status;
-    meta.append(node('span',a.identity.exchange.toUpperCase()+' \u00b7 PERPETUAL','aa-identity-badge'),badge,node('span',context,'aa-identity-context'));
+    const marketClass=a.identity.asset_class?` \u00b7 ${String(a.identity.asset_class).replaceAll('_',' ')}`:'';
+    meta.append(node('span',a.identity.exchange.toUpperCase()+marketClass+' \u00b7 PERPETUAL','aa-identity-badge'),badge,node('span',a.catalogue_only?'Supported instrument \u00b7 account eligibility not assessed':context,'aa-identity-context'));
   }
   const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const array = value => Array.isArray(value) ? value : [];
@@ -749,6 +750,21 @@
     }
   }
   let requestVersion=0;
+  function catalogueRecord(row) {
+    if(!row||row.exchange!=='bybit'||row.instrument_type!=='linear_perpetual'||
+      !/^[A-Z0-9]{1,30}USDT$/.test(row.instrument_id||'')||row.account_eligibility!=='NOT_ASSESSED')return null;
+    const identity={exchange:row.exchange,instrument_id:row.instrument_id,instrument_type:row.instrument_type,
+      asset_class:row.asset_class,base_asset:row.base_asset,name:verifiedNames[row.instrument_id]?.[0]||row.name||null};
+    return {identity,selection:{...identity,symbol:row.instrument_id,side:'UNSELECTED',rank:null,
+      observed_at:row.catalogue_observed_at,source:'PUBLIC_SUPPORTED_ASSET_CATALOGUE'},
+      trading_universe_member:true,catalogue_only:true,market:{source:'bybit',price:row.price,
+        change_24h_pct:row.change_24h_pct,turnover_24h_usdt:row.turnover_24h_usdt,
+        ticker_health:row.market_availability,ticker_observed_at:row.catalogue_source_at,
+        ticker_expires_at:row.catalogue_valid_until,market_observed_at:row.catalogue_observed_at,frames:{}},
+      market_frames:{},technical:{},technical_status:'UNAVAILABLE',luna:{status:'UNAVAILABLE'},
+      sol:{status:'UNAVAILABLE',records:[]},positions_status:'UNAVAILABLE',trades_status:'UNAVAILABLE',
+      positions:[],trades:[],position_reviews:[]};
+  }
   async function showAsset(symbol,side,options={}) {
     const version=++requestVersion;
     clearQuoteExpiry();selected=null;activeTab=options.tab===3?3:0;planContext=null;renderTabs();paintBanner(symbol.replace(/USDT$/,''));panel.hidden=false;panel.setAttribute('aria-busy','true');
@@ -760,11 +776,20 @@
       data=evidence;
       const instrument=symbol.endsWith('USDT')?symbol:symbol+'USDT';
       const matches=data.assets.filter(a=>a.identity.instrument_id===instrument);
-      const asset=matches.find(a=>a.selection.side===side)||matches[0];
+      let asset=matches.find(a=>a.selection.side===side)||matches[0];
+      const catalogue=options.catalogueAsset?catalogueRecord(options.catalogueAsset):null;
+      if(!asset&&catalogue)asset=catalogue;
       if(!asset){detail.replaceChildren(node('p',`UNAVAILABLE · No verified saved analysis record was returned for ${instrument}. No analysis has been inferred.`,'aa-note'));return;}
+      if(catalogue&&!asset.catalogue_only)asset={...asset,identity:{...asset.identity,asset_class:catalogue.identity.asset_class,
+        base_asset:catalogue.identity.base_asset,name:catalogue.identity.name}};
       open(asset,null,{...options,tab:activeTab});
     } catch {
-      if(version===requestVersion)detail.replaceChildren(node('p','UNAVAILABLE · Bybit Live asset evidence could not be verified. Close and reopen to retry.','aa-note'));
+      if(version===requestVersion&&options.catalogueAsset){
+        data ||= {assets:[],trading_universe:{state:'UNAVAILABLE'},market_prices:{},history:{items:[],status:'UNAVAILABLE'}};
+        const catalogue=catalogueRecord(options.catalogueAsset);
+        if(catalogue)open(catalogue,null,{...options,tab:activeTab});
+        else detail.replaceChildren(node('p','UNAVAILABLE · Bybit Live asset evidence could not be verified. Close and reopen to retry.','aa-note'));
+      } else if(version===requestVersion)detail.replaceChildren(node('p','UNAVAILABLE · Bybit Live asset evidence could not be verified. Close and reopen to retry.','aa-note'));
     } finally {if(version===requestVersion)panel.setAttribute('aria-busy','false');}
   }
   function clear(keepContent=false){clearQuoteExpiry();clearInterval(positionRefreshTimer);clearInterval(evidenceRefreshTimer);chartObserver?.disconnect();requestVersion++;planContext=null;selected=null;if(!keepContent){tabs.replaceChildren();detail.replaceChildren();}panel.setAttribute('aria-busy','false');}
@@ -781,6 +806,6 @@
   if(host){$('close').addEventListener('click',close);panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});$('refresh').addEventListener('click',load);load();}
   return {showAsset,clear,supportedInstruments};
   }
-  window.AssetAnalysis=Object.freeze({create});
+  window.AssetAnalysis=Object.freeze({create,assetName:symbol=>verifiedNames[String(symbol||'').toUpperCase()]?.[0]||null});
   if(document.body.dataset.page==='asset-analysis')create(document);
 })();

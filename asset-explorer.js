@@ -1,88 +1,105 @@
 'use strict';
-// Read-only view of the latest saved V4 paper-cycle discovery and research evidence.
+// Public directory backed by the read-only V4.2 supported-instrument catalogue.
 (() => {
   const API = 'https://v4.rrr.trading', $ = id => document.getElementById('explorer-' + id);
+  const classes = ['CRYPTO','PRECIOUS_METALS','ENERGY','INDUSTRIAL_METALS','FOREX','EQUITY_ETFS','EQUITY_INDICES','EQUITIES'];
   const symbolOK = s => typeof s === 'string' && /^[A-Z0-9]{1,30}USDT$/.test(s);
-  const stamp = s => typeof s === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(s) ? Date.parse(s) : NaN;
-  const at = s => Number.isFinite(stamp(s)) ? new Date(s).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', dateStyle: 'medium', timeStyle: 'short' }) + ' Brisbane' : 'Unavailable';
+  const stamp = s => typeof s === 'string' ? Date.parse(s) : NaN;
   const node = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
-  let source = null, rows = [], busy = false, limit = 35, loaded = false;
-  async function get() {
-    const response = await fetch(API + '/v4/live', { cache: 'no-store', signal: AbortSignal.timeout(20000) });
-    if (!response.ok) throw Error('V4 paper read API unavailable');
-    return response.json();
-  }
+  const label = s => String(s || 'UNAVAILABLE').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  const number = n => typeof n === 'number' && Number.isFinite(n) ? n : null;
+  const money = n => n === null ? '—' : new Intl.NumberFormat('en-US',{maximumSignificantDigits:9}).format(n) + ' USDT';
+  const amount = n => n === null ? '—' : new Intl.NumberFormat('en-US',{maximumSignificantDigits:7,notation:n>=1e9?'compact':'standard'}).format(n);
+  let snapshot = null, rows = [], busy = false, limit = 50;
   function validCatalogue(c) {
-    return c && ['CURRENT', 'STALE'].includes(c.state) && Number.isFinite(stamp(c.observed_at))
-      && Array.isArray(c.assets) && c.assets.length <= 100
-      && Number.isInteger(c.pool_asset_count) && c.pool_asset_count === c.assets.length
-      && Number.isInteger(c.assessed_count) && c.assessed_count >= 0 && c.assessed_count <= c.pool_asset_count
-      && Number.isInteger(c.eligible_count) && c.eligible_count >= c.pool_asset_count
-      && c.assets.every(a => symbolOK(a?.symbol) && a.pair === a.symbol + '/USDT:USDT'
-        && typeof a.technically_assessed === 'boolean')
-      && new Set(c.assets.map(a => a.symbol)).size === c.assets.length;
+    return c?.version === 'asset-catalogue-read-v1' && c.mode === 'bybit_live' && c.read_only === true
+      && ['AVAILABLE','PARTIAL','STALE'].includes(c.status) && c.source === 'BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY'
+      && Number.isFinite(stamp(c.source_at)) && Number.isFinite(stamp(c.observed_at)) && Number.isFinite(stamp(c.valid_until))
+      && stamp(c.source_at) <= stamp(c.observed_at) && stamp(c.observed_at) <= stamp(c.served_at)
+      && Array.isArray(c.assets) && c.assets.length <= 4000
+      && c.universe_count === c.assets.length && c.account_eligibility_scope === 'NOT_ASSESSED_PER_ACCOUNT'
+      && c.assets.every(a => symbolOK(a?.instrument_id) && a.symbol === a.instrument_id && a.exchange === 'bybit'
+        && a.instrument_type === 'linear_perpetual' && typeof a.base_asset === 'string' && a.base_asset.length > 0
+        && classes.includes(a.asset_class) && a.account_eligibility === 'NOT_ASSESSED'
+        && ['Trading'].includes(a.exchange_status)
+        && (a.name == null || typeof a.name === 'string')
+        && ['price','change_24h_pct','volume_24h','turnover_24h_usdt'].every(k => a[k] == null || number(a[k]) !== null))
+      && new Set(c.assets.map(a => a.instrument_id)).size === c.assets.length;
   }
-  function rankingFor(row) {
-    const ranks = Object.entries(row.rankings || {}).filter(([, r]) => Number.isInteger(r?.rank) && r.rank > 0)
-      .sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]));
-    return ranks.length ? ranks[0] : null;
-  }
-  function model() {
-    const c = source?.overview?.research?.catalogue;
-    if (!validCatalogue(c)) { rows = []; $('status').textContent = c?.availability === 'UNAVAILABLE' || c?.state === 'UNAVAILABLE'
-      ? 'V4 asset catalogue unavailable: ' + (c.reasons?.join(', ') || 'saved discovery evidence is missing or invalid.')
-      : 'V4 asset catalogue unavailable. Refresh to check the saved paper-cycle evidence.'; return null; }
-    rows = c.assets.map(a => ({ ...a, ranking_excluded_reasons: Array.isArray(a.ranking_excluded_reasons) ? a.ranking_excluded_reasons : [], rank: rankingFor(a), eligible: true }));
-    $('universe').disabled = false; $('pool').disabled = true;
-    const exclusions = Object.entries(c.excluded_counts || {}).filter(([, n]) => n > 0).map(([reason, count]) => `${reason.replaceAll('_', ' ')}: ${count}`);
-    $('status').textContent = `${c.pool_asset_count} assets in the saved liquidity pool · ${c.assessed_count} technically assessed · ${c.eligible_count} eligible across the screened universe.`
-      + (exclusions.length ? ` Discovery exclusions (aggregate counts): ${exclusions.join('; ')}.` : ' No discovery exclusion counts were recorded.');
-    $('snapshot').textContent = `Last successful universe assessment: ${at(c.observed_at)} · ${c.state}. Source: saved V4.1 paper cycle.`;
-    return c;
+  function assetName(row) { return window.AssetAnalysis?.assetName?.(row.instrument_id) || row.name || 'Name unavailable'; }
+  function sortValue(row, key) {
+    if (key === 'name') { const name=assetName(row); return name==='Name unavailable'?null:name.toLocaleLowerCase(); }
+    if (key === 'price') return number(row.price);
+    if (key === 'change') return number(row.change_24h_pct);
+    if (key === 'volume') return number(row.volume_24h);
+    if (key === 'turnover') return number(row.turnover_24h_usdt);
+    return number(row.research_rank);
   }
   function render() {
-    const c = model();
-    const query = $('search').value.trim().toLowerCase(), assessed = $('universe').value, eligibility = $('pool').value, order = $('sort').value;
-    const results = rows.filter(r => `${r.symbol} ${r.asset || ''}`.toLowerCase().includes(query)
-      && (assessed === 'all' || (assessed === 'assessed' ? r.technically_assessed : assessed === 'excluded' ? r.ranking_excluded_reasons.length > 0 : !r.technically_assessed))
-      && eligibility === 'all');
-    results.sort((a, b) => {
-      if (order === 'alpha') return a.symbol.localeCompare(b.symbol);
-      const ar = a.rank?.[1]?.rank, br = b.rank?.[1]?.rank;
-      if (ar !== undefined || br !== undefined) {
-        if (ar === undefined) return 1; if (br === undefined) return -1;
-        if (ar !== br) return (ar - br) * (order === 'low' ? -1 : 1);
-      }
-      return a.symbol.localeCompare(b.symbol);
+    if (!snapshot) return;
+    const query = $('search').value.trim().toLocaleLowerCase(), assetClass = $('class').value;
+    const eligibility = $('eligibility').value, order = $('sort').value;
+    const filtered = rows.filter(r => `${assetName(r)} ${r.instrument_id}`.toLocaleLowerCase().includes(query)
+      && (assetClass === 'all' || r.asset_class === assetClass)
+      && (eligibility === 'all' || (eligibility === 'exchange' ? r.exchange_status === 'Trading' : r.account_eligibility === 'NOT_ASSESSED')));
+    const descending = order !== 'name';
+    filtered.sort((a,b) => {
+      const av = sortValue(a,order), bv = sortValue(b,order);
+      if (av == null || bv == null) return av == null ? bv == null ? a.instrument_id.localeCompare(b.instrument_id) : 1 : -1;
+      if (av !== bv) return descending ? bv-av : String(av).localeCompare(String(bv));
+      return a.instrument_id.localeCompare(b.instrument_id);
     });
-    $('count').textContent = c ? `${results.length} matching / ${rows.length} pool assets · showing ${Math.min(limit, results.length)} · ${c.eligible_count} eligible universe-wide` : 'Asset count unavailable';
-    const host = document.getElementById('universe-assets');
-    const positions = source?.open_positions;
-    const positionsKnown = positions?.availability === 'AVAILABLE' && Array.isArray(positions.items);
-    const openSymbols = new Set(positionsKnown ? positions.items.filter(p => p?.availability === 'AVAILABLE' || p?.id).map(p => String(p.symbol || '').replace(/USDT$/, '')) : []);
-    window.CandidateCards.reconcile(host, results.slice(0, limit).map(row => {
-      const symbol = row.symbol.replace(/USDT$/, ''), price = typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0 ? row.price : null;
-      const priceLabel = price === null ? '—' : '$' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: price < 1 ? 8 : 2 }).format(price);
-      const change = typeof row.change_24h_pct === 'number' && Number.isFinite(row.change_24h_pct) ? row.change_24h_pct : null;
-      // The shared homepage detail interface uses base tickers (for example BTC),
-      // while the saved V4 catalogue retains its full instrument id (BTCUSDT).
-      return { symbol, asset: row, options: { allowed: true, compact: true, current: c?.state === 'CURRENT', priceLabel,
-        changeLabel: change === null ? '—' : `${change > 0 ? '+' : change < 0 ? '−' : ''}${Math.abs(change).toFixed(2)}%`,
-        changeTone: change > 0 ? 'positive' : change < 0 ? 'negative' : 'neutral', activePosition: openSymbols.has(symbol) } };
-    }), { showEvidence: false });
-    if (!results.length) host.append(node('p', c ? rows.length ? 'No assets match these filters. Try another search or clear filters.' : 'The saved cycle contains zero eligible pool assets.' : 'Saved V4 asset data is unavailable. Please retry.', 'muted'));
-    $('more').hidden = limit >= results.length;
+    $('count').textContent = `${rows.length} supported instruments · ${filtered.length} match · showing ${Math.min(limit,filtered.length)}`;
+    const host = $('assets'); host.replaceChildren();
+    const body = document.createElement('tbody');
+    for (const row of filtered.slice(0,limit)) {
+      const tr = document.createElement('tr'); tr.className = 'explorer-asset-row'; tr.dataset.instrument = row.instrument_id;
+      const nameCell = document.createElement('td'), open = node('button',assetName(row),'explorer-open-asset'); open.type='button'; open.dataset.openInstrument=row.instrument_id;
+      open.dataset.assetClass=row.asset_class; open.dataset.exchange=row.exchange; open.dataset.instrumentType=row.instrument_type;
+      open.dataset.baseAsset=row.base_asset; open.dataset.assetName=row.name || '';
+      open.setAttribute('aria-label',`Open ${assetName(row)} (${row.instrument_id}) in asset analysis`);
+      nameCell.append(open,node('span',row.instrument_id,'explorer-symbol')); tr.append(nameCell);
+      const values=[label(row.asset_class),money(number(row.price)),number(row.change_24h_pct)===null?'—':`${row.change_24h_pct>0?'+':''}${row.change_24h_pct.toFixed(2)}%`,amount(number(row.volume_24h)),amount(number(row.turnover_24h_usdt)),row.account_eligibility==='NOT_ASSESSED'?'Not assessed':'Unavailable'];
+      values.forEach((v,i)=>tr.append(node('td',v,i===2&&number(row.change_24h_pct)!==null?(row.change_24h_pct>0?'positive':row.change_24h_pct<0?'negative':'') :'')));
+      tr.addEventListener('click',e=>{if(e.target.closest('button')||!window.HomepageAnalysisModal)return;openAsset(row,tr);});
+      open.addEventListener('click',e=>{e.stopPropagation();openAsset(row,open);}); body.append(tr);
+    }
+    if (!filtered.length) {
+      const emptyRow=document.createElement('tr'),cell=node('td',rows.length?'No assets match these filters. Try another search or clear filters.':'No supported instruments are currently available.','muted');
+      cell.colSpan=7;emptyRow.append(cell);body.append(emptyRow);
+    }
+    host.append(body);
+    $('more').hidden = limit >= filtered.length;
+    const stale = snapshot.status === 'STALE' || Date.now() >= stamp(snapshot.valid_until);
+    $('status').textContent = `${rows.length} supported Bybit USDT linear perpetual instruments across ${new Set(rows.map(r=>r.asset_class)).size} verified asset classes. Account-specific automated-trading eligibility is not assessed or disclosed.`
+      + (snapshot.status === 'PARTIAL' ? ' Some market observations are unavailable.' : '');
+    $('snapshot').textContent = `${stale?'STALE · last complete catalogue retained':'Market data '+snapshot.status.toLowerCase()} · source ${new Date(snapshot.source_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane',dateStyle:'medium',timeStyle:'short'})} Brisbane.`;
   }
-  async function refresh() {
+  function openAsset(row,source) {
+    window.HomepageAnalysisModal?.open(row.instrument_id,source,undefined,{catalogueAsset:{...row,
+      catalogue_source_at:snapshot.source_at,catalogue_observed_at:snapshot.observed_at,
+      catalogue_valid_until:snapshot.valid_until}});
+  }
+  async function refresh(force=false) {
     if (busy) return;
-    busy = true; $('refresh').disabled = true; $('count').textContent = 'Loading V4.1 saved assets…'; $('results').setAttribute('aria-busy', 'true');
-    try { source = await get(); }
-    catch { source = null; }
-    busy = false; loaded = true; $('refresh').disabled = false; $('results').setAttribute('aria-busy', 'false'); render();
+    busy=true; $('refresh').disabled=true; $('results').setAttribute('aria-busy','true');
+    if (!snapshot) $('count').textContent='Loading supported asset catalogue…';
+    try {
+      const response=await fetch(API+'/v4/asset-catalogue'+(force?'?refresh=true':''),{cache:'no-store',signal:AbortSignal.timeout(25000)});
+      if(!response.ok)throw Error('Catalogue unavailable');
+      const next=await response.json(); if(!validCatalogue(next))throw Error('Catalogue invalid');
+      snapshot=next; rows=next.assets;
+    } catch {
+      if(snapshot) snapshot={...snapshot,status:'STALE'};
+      else { $('status').textContent='The supported asset catalogue is unavailable. Retry to check again.'; $('snapshot').textContent='Market data freshness unavailable.'; }
+    } finally {
+      busy=false; $('refresh').disabled=false; $('results').setAttribute('aria-busy','false');
+      if(snapshot)render(); else $('count').textContent='Asset count unavailable';
+    }
   }
-  for (const id of ['search', 'universe', 'pool', 'sort']) $(id).addEventListener(id === 'search' ? 'input' : 'change', () => { limit = 35; if (loaded) render(); });
-  $('clear').addEventListener('click', () => { $('search').value = ''; $('universe').value = 'all'; $('pool').value = 'all'; $('sort').value = 'high'; limit = 35; if (loaded) render(); $('search').focus(); });
-  $('refresh').addEventListener('click', refresh);
-  $('more').addEventListener('click', () => { limit += 35; render(); });
+  for(const id of ['search','class','eligibility','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=50;render();});
+  $('clear').addEventListener('click',()=>{$('search').value='';$('class').value='all';$('eligibility').value='all';$('sort').value='turnover';limit=50;render();$('search').focus();});
+  $('refresh').addEventListener('click',()=>refresh(true));
+  $('more').addEventListener('click',()=>{limit+=50;render();});
   refresh();
 })();

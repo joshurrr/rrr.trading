@@ -96,6 +96,7 @@
     body.scrollTop=0;analysis.showAsset(symbol,side,options);
     modal.classList.add('is-open');animateModal(true,previous);modal.querySelector('.homepage-analysis-close').focus({preventScroll:true});
   }
+  window.HomepageAnalysisModal=Object.freeze({open:(symbol,source,side,options={})=>open(symbol,source,side,options),close});
   function restoreBackground(){document.body.classList.remove('analysis-modal-open');modalDocument.body.classList.remove('analysis-modal-open');for(const [element,inert] of background)element.inert=inert;background.length=0;}
   function close(){if(modal.hidden||phase==='closing')return;const current=motionWindow.getComputedStyle(dialog).transform;cancelMotion();phase='closing';analysis.clear(true);animateModal(false,current);}
   function settleOnResize(){if(modal.hidden)return;const closing=phase==='closing';cancelMotion();if(closing){phase='closed';modal.hidden=true;modal.classList.remove('is-open');analysis.clear();restoreBackground();if(opener?.isConnected)opener.focus({preventScroll:true});}else phase='open';}

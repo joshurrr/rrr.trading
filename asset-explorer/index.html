@@ -1,33 +1,33 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/radio-navigation.js?v=20261108.desktop-radio"></script>
-<meta name="description" content="Browse saved crypto discovery results, technical assessments and research rankings for Bitcoin and altcoins; listings are not approved trades.">
-<title>Crypto Asset Explorer | RRR.Trading</title>
+<meta name="description" content="Browse supported Bybit assets across verified market classes, compare cached market data and open shared asset analysis.">
+<title>Asset Explorer | RRR.Trading</title>
 <link rel="canonical" href="https://rrr.trading/asset-explorer/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RRR.Trading">
-<meta property="og:title" content="Crypto Asset Explorer | RRR.Trading">
-<meta property="og:description" content="Browse saved crypto discovery results, technical assessments and research rankings for Bitcoin and altcoins; listings are not approved trades.">
+<meta property="og:title" content="Asset Explorer | RRR.Trading">
+<meta property="og:description" content="Browse supported Bybit assets across verified market classes, compare cached market data and open shared asset analysis.">
 <meta property="og:url" content="https://rrr.trading/asset-explorer/">
 <meta property="og:image" content="https://rrr.trading/assets/logo.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Crypto Asset Explorer | RRR.Trading">
-<meta name="twitter:description" content="Browse saved crypto discovery results, technical assessments and research rankings for Bitcoin and altcoins; listings are not approved trades.">
+<meta name="twitter:title" content="Asset Explorer | RRR.Trading">
+<meta name="twitter:description" content="Browse supported Bybit assets across verified market classes, compare cached market data and open shared asset analysis.">
 <meta name="twitter:image" content="https://rrr.trading/assets/logo.png"><meta name="theme-color" content="#080d14">
 <script src="/evolving-intelligence.js?v=20261109.asset-news" defer></script>
-<link rel="stylesheet" href="/style.css?v=20261024.site-layout"><link rel="stylesheet" href="/site-header.css?v=20261213.radio-title-audio"><link rel="stylesheet" href="/homepage-dashboard.css?v=20261017.intelligence"><link rel="stylesheet" href="/candidate-cards.css?v=20261018.explorer"><link rel="stylesheet" href="/asset-explorer.css?v=20261024.site-layout"><link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news"><link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261109.symbol-links"><link rel="stylesheet" href="/site-footer.css?v=20261201.rrr-network">
-<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/site-header.js?v=20261213.radio-title-audio" defer></script><script src="/asset-logo.js?v=20261018.overview" defer></script><script src="/candidate-cards.js?v=20261018.overview" defer></script><script src="/asset-explorer.js?v=20261125.bybit-live" defer></script><script src="/asset-analysis/asset-analysis.js?v=20261125.bybit-live" defer></script><script src="/homepage-analysis-modal.js?v=20261109.quote-lifecycle" defer></script>
+<link rel="stylesheet" href="/style.css?v=20261024.site-layout"><link rel="stylesheet" href="/site-header.css?v=20261213.radio-title-audio"><link rel="stylesheet" href="/homepage-dashboard.css?v=20261017.intelligence"><link rel="stylesheet" href="/asset-explorer.css?v=20261213.v42-catalogue"><link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news"><link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261213.catalogue-modal"><link rel="stylesheet" href="/site-footer.css?v=20261201.rrr-network">
+<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/site-header.js?v=20261213.radio-title-audio" defer></script><script src="/asset-analysis/asset-analysis.js?v=20261213.catalogue-modal" defer></script><script src="/homepage-analysis-modal.js?v=20261213.catalogue-modal" defer></script><script src="/asset-explorer.js?v=20261213.v42-catalogue" defer></script>
 <link rel="stylesheet" href="/evolving-intelligence.css?v=20261109.asset-news"></head><body data-page="asset-explorer"><div data-site-header></div>
 <main id="main" class="shell"><section class="flow-section universe-panel" aria-labelledby="explorer-title">
-<div class="explorer-heading"><h1 id="explorer-title">Asset Explorer</h1><p class="muted">Explore and compare cryptocurrencies assessed by RRR.Trading.</p></div>
+<div class="explorer-heading"><h1 id="explorer-title">Asset Explorer</h1><p class="muted">Explore and compare supported assets across verified market classes.</p></div>
 <form class="explorer-controls" role="search" onsubmit="return false">
 <label>Search assets<input id="explorer-search" type="search" placeholder="Symbol or asset name" autocomplete="off"></label>
-<label>Universe<select id="explorer-universe"><option value="all">All eligible pool assets</option><option value="assessed">Technically assessed</option><option value="not-assessed">Not technically assessed</option><option value="excluded">Excluded from saved rankings</option></select></label>
-<label>Pool eligibility<select id="explorer-pool"><option value="all">Eligible pool assets only</option></select></label>
-<label>Sort by<select id="explorer-sort"><option value="high">Saved ranking: best first</option><option value="low">Saved ranking: lower first</option><option value="alpha">Symbol: A–Z</option></select></label>
-<div class="explorer-actions"><button type="button" id="explorer-clear">Clear filters</button><button type="button" id="explorer-refresh">Refresh saved data</button></div>
+<label>Asset class<select id="explorer-class"><option value="all">All supported classes</option><option value="CRYPTO">Crypto</option><option value="PRECIOUS_METALS">Precious metals</option><option value="ENERGY">Energy</option><option value="INDUSTRIAL_METALS">Industrial metals</option><option value="FOREX">Forex</option><option value="EQUITY_ETFS">Equity ETFs</option><option value="EQUITY_INDICES">Equity indices</option><option value="EQUITIES">Equities</option></select></label>
+<label>Eligibility scope<select id="explorer-eligibility"><option value="all">All supported instruments</option><option value="exchange">Trading on Bybit</option><option value="account">Account status not assessed</option></select></label>
+<label>Sort by<select id="explorer-sort"><option value="turnover">24h turnover: highest first</option><option value="name">Asset name: A–Z</option><option value="price">Price: highest first</option><option value="change">24h change: highest first</option><option value="volume">24h volume: highest first</option><option value="research" disabled>Research ranking: unavailable</option></select></label>
+<div class="explorer-actions"><button type="button" id="explorer-clear">Clear filters</button><button type="button" id="explorer-refresh">Refresh market data</button></div>
 </form>
-<div class="explorer-notes"><p id="explorer-status">Checking available asset coverage…</p><p id="explorer-snapshot">Loading assessment timestamps…</p><p>Universe and technical assessment filters reflect the saved V4.1 cycle. Sort order uses available saved LONG/SHORT research ranks; opportunity scores are not supplied. Discovery exclusions are aggregate counts; identified ranking exclusions show saved reason codes. No Top 10 membership or trade approval is inferred.</p></div>
-<div id="explorer-results" aria-busy="true"><p id="explorer-count" role="status" aria-live="polite">Loading saved assets…</p><div id="universe-assets" class="universe-grid"><p class="muted">Loading saved asset cards…</p></div><button type="button" id="explorer-more" hidden>Show more assets</button></div>
+<div class="explorer-notes"><p id="explorer-status">Loading supported asset catalogue…</p><p id="explorer-snapshot">Market data freshness pending.</p><p>Supported instruments are distinct from account-specific automated-trading eligibility. Account eligibility and research ranking are not available in this public catalogue.</p></div>
+<div id="explorer-results" aria-busy="true"><p id="explorer-count" role="status" aria-live="polite">Loading supported instruments…</p><div class="explorer-table-scroll"><table class="explorer-table"><thead><tr><th scope="col">Asset</th><th scope="col">Class</th><th scope="col">Latest price</th><th scope="col">24h change</th><th scope="col">24h volume</th><th scope="col">24h turnover</th><th scope="col">Account eligibility</th></tr></thead><tbody id="explorer-assets"></tbody></table></div><button type="button" id="explorer-more" hidden>Show more assets</button></div>
 </section></main>
 <footer class="site-legal-footer">
 <section class="rrr-network" aria-labelledby="rrr-network-title">
