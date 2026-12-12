@@ -137,7 +137,7 @@
       const gradientId='home-position-price-gradient-'+(++chartGradientSequence);
       const defs=shape('defs',{}),gradient=document.createElementNS(svg.namespaceURI,'linearGradient');
       gradient.setAttribute('id',gradientId);gradient.setAttribute('x1','0');gradient.setAttribute('y1','0');gradient.setAttribute('x2','0');gradient.setAttribute('y2','1');
-      for(const [offset,opacity] of [['0','0.28'],['1','0']]){const stopNode=document.createElementNS(svg.namespaceURI,'stop');stopNode.setAttribute('offset',offset);stopNode.setAttribute('stop-color','#22D3EE');stopNode.setAttribute('stop-opacity',opacity);gradient.append(stopNode);}
+      for(const [offset,opacity] of [['0','0.4'],['0.5','0.15'],['1','0']]){const stopNode=document.createElementNS(svg.namespaceURI,'stop');stopNode.setAttribute('offset',offset);stopNode.setAttribute('stop-color','#22D3EE');stopNode.setAttribute('stop-opacity',opacity);gradient.append(stopNode);}
       defs.append(gradient);
       const segments=[];let last=null;
       for(const point of points){if(last===null||point.t-last>interval*1.5)segments.push([]);segments.at(-1).push(point);last=point.t;}
