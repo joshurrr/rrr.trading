@@ -103,9 +103,10 @@
 #home #v4-overview #home-demo-positions .home-position-allocation dt { font-size:10px; }
 #home #v4-overview #home-demo-positions .home-position-allocation dd { font-size:11px; margin:0; }
 #home #v4-overview #home-demo-positions .home-mini-chart { display:grid; grid-template-columns:minmax(0,1fr) minmax(94px,.6fr); gap:10px; align-items:center; margin-top:12px; }
-#home #v4-overview #home-demo-positions .home-mini-plot { height:78px; min-width:0; display:grid; place-items:center; background:linear-gradient(0deg,#ff30500a,transparent); }
+#home #v4-overview #home-demo-positions .home-mini-plot { height:78px; min-width:0; display:grid; place-items:center; }
 #home #v4-overview #home-demo-positions .home-mini-plot svg { width:100%; height:78px; overflow:visible; }
-#home #v4-overview #home-demo-positions .chart-price { fill:none; stroke:#ff486e; stroke-width:2; vector-effect:non-scaling-stroke; }
+#home #v4-overview #home-demo-positions .chart-price-area { stroke:none; }
+#home #v4-overview #home-demo-positions .chart-price { fill:none; stroke:#22D3EE; stroke-width:2; vector-effect:non-scaling-stroke; }
 #home #v4-overview #home-demo-positions .chart-to-mark { stroke:#2de7ac; stroke-dasharray:3 3; }
 #home #v4-overview #home-demo-positions .chart-reference { stroke:#aac5d5; stroke-width:1; stroke-dasharray:4 4; }
 #home #v4-overview #home-demo-positions .chart-reference.stop { stroke:#ff315d; }

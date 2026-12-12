@@ -37,6 +37,7 @@
   let verifiedInventory=null, entryNoticeTimer=null;
   let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
+  let chartGradientSequence=0;
   const chartRows=new Map();
   const positionKey=p=>JSON.stringify([p.position_id??p.id,p.symbol]);
   window.v4PositionChartDiagnostics=()=>({...chartStats,next_refresh_at:chartDueAt?new Date(chartDueAt).toISOString():null,
@@ -133,10 +134,21 @@
       for(const label of labels){const item=legend.querySelector('[data-kind="'+label.kind+'"]');if(item){item.style.top=label.position+'px';item.dataset.anchorY=label.target.toFixed(2);item.dataset.labelY=label.position.toFixed(2);}}
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 300 78');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('role','img');svg.setAttribute('aria-label',p.symbol+' saved 15-minute closing prices; gaps are not interpolated');
       const shape=(tag,attrs)=>{const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);svg.append(n);return n;};
-      for(const [value,kind] of [[entry,'entry'],[stop,'stop'],[markValid?mark:null,'current']])if(value!==null&&value>0)shape('line',{x1:0,x2:300,y1:y(value),y2:y(value),class:'chart-reference '+kind,'data-price':value});
-      let d='',last=null;for(const point of points){d+=(last!==null&&point.t-last<=interval*1.5?' L':' M')+x(point.t)+' '+y(point.v);last=point.t;}
+      const gradientId='home-position-price-gradient-'+(++chartGradientSequence);
+      const defs=shape('defs',{}),gradient=document.createElementNS(svg.namespaceURI,'linearGradient');
+      gradient.setAttribute('id',gradientId);gradient.setAttribute('x1','0');gradient.setAttribute('y1','0');gradient.setAttribute('x2','0');gradient.setAttribute('y2','1');
+      for(const [offset,opacity] of [['0','0.28'],['1','0']]){const stopNode=document.createElementNS(svg.namespaceURI,'stop');stopNode.setAttribute('offset',offset);stopNode.setAttribute('stop-color','#22D3EE');stopNode.setAttribute('stop-opacity',opacity);gradient.append(stopNode);}
+      defs.append(gradient);
+      const segments=[];let last=null;
+      for(const point of points){if(last===null||point.t-last>interval*1.5)segments.push([]);segments.at(-1).push(point);last=point.t;}
       if(markFresh&&observed>=last&&observed-last<=interval*1.5&&row.health==='AVAILABLE'&&!expired(row.expires_at))
-        d+=' L'+x(observed)+' '+y(mark);
+        segments.at(-1).push({t:observed,v:mark});
+      for(const segment of segments){if(segment.length<2)continue;const first=segment[0],endPoint=segment.at(-1);
+        const d=segment.map((point,index)=>(index?' L':'M')+x(point.t)+' '+y(point.v)).join('');
+        shape('path',{d:d+' L'+x(endPoint.t)+' 78 L'+x(first.t)+' 78 Z',class:'chart-price-area',fill:'url(#'+gradientId+')'});
+      }
+      for(const [value,kind] of [[entry,'entry'],[stop,'stop'],[markValid?mark:null,'current']])if(value!==null&&value>0)shape('line',{x1:0,x2:300,y1:y(value),y2:y(value),class:'chart-reference '+kind,'data-price':value});
+      const d=segments.map(segment=>segment.map((point,index)=>(index?' L':' M')+x(point.t)+' '+y(point.v)).join('')).join('');
       shape('path',{d,class:'chart-price'});
       if(markValid)shape('circle',{cx:x(observed),cy:y(mark),r:3.5,class:'chart-current','data-price':mark});
       plot.append(svg);
