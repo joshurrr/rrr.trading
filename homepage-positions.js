@@ -259,7 +259,8 @@
       if(base && window.AssetLogo){const asset=window.AssetLogo.create(base,'home-position-image','home-position-monogram',36);logo.append(asset.image,asset.fallback);}
       else logo.append(el('span','?','home-position-monogram'));
       const identity=el('div',undefined,'home-position-name');
-      const suppliedName=[p.asset_name,p.identity?.name,p.identity?.asset_name].find(name=>typeof name==='string'&&name.trim());
+      const suppliedName=[p.asset_name,p.identity?.name,p.identity?.asset_name].find(name=>typeof name==='string'&&name.trim()&&
+        ![symbol,symbol.replace(/USDT$/,'')].includes(name.trim().toUpperCase()));
       const assetName=suppliedName||verifiedAssetNames[symbol]||symbol;
       const heading=el('h3',assetName.toUpperCase());heading.dataset.assetAnalysisSymbol=symbol;
       const typeLabels={BYBIT_LIVE:'BYBIT LIVE',STANDALONE_PAPER:'STANDALONE PAPER',PAIRED_PAPER:'PAIRED PAPER · BYBIT LINK',MANUAL_BYBIT_MIRROR:'BYBIT LIVE · PAPER MIRROR'};
