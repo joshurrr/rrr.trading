@@ -6,8 +6,6 @@ if (!mount) return;
 const framed = window.frameElement?.id === 'page-content' && !!window.parent.SiteNavigation;
 const showCalendar = !framed && mount.hasAttribute('data-banner-calendar');
 if (framed) document.documentElement.classList.add('radio-framed');
-// Decorative playback indicator; CSS supplies motion, not audio analysis.
-const equalizerBars = Array.from({length:20}, (_, i) => `<span style="--bar-height:${22+(i*17)%35}px;--bar-speed:${720+(i*137)%690}ms;--bar-delay:-${(i*193)%1400}ms;--bar-rest:${0.25+(i%5)*0.12}"></span>`).join('');
 const modes = [
   { key: 'home', href: 'https://rrr.trading/', label: 'OVERVIEW', menu: 'HOME', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18.5 5.5"/>' },
   { key: 'intelligence', href: 'https://rrr.trading/market-conditions/', label: 'NEWS', icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/>' },
@@ -26,7 +24,7 @@ const assetLinks = [
 ];
 mount.innerHTML = `<a class="skip" href="${document.getElementById('overview-main') ? '#overview-main' : '#main'}">Skip to content</a><header class="site-header shell">
 <a class="brand" href="https://rrr.trading/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
-<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none" src="https://stream.radiorrr.com/radio.mp3"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-status-block"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" aria-live="polite"><span class="header-announcement-title">Economic calendar data unavailable</span><time hidden></time></a>' : ''}</div><div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
+<div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-status-block"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" aria-live="polite"><span class="header-announcement-title">Economic calendar data unavailable</span><time hidden></time></a>' : ''}</div><div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
 mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode => {
   const link = `<a class="mode-button" href="${mode.href}" data-page="${mode.key}">${mode.key === 'home' ? '<span class="live-dot" aria-hidden="true"></span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${mode.icon}</svg>`}<span>${mode.label}</span></a>`;
   if (['intelligence','v4-trading'].includes(mode.key)) return `<div class="intelligence-navigation"><button type="button" class="mode-button" data-page="${mode.key}" aria-expanded="false" aria-controls="${mode.key}-shortcuts">${link.slice(link.indexOf('<svg'),link.lastIndexOf('</a>'))} <span aria-hidden="true">▾</span></button><div id="${mode.key}-shortcuts" class="intelligence-shortcuts" hidden>${(mode.key === 'intelligence' ? analysisLinks : assetLinks).map(item => `<a href="https://rrr.trading${item.href}">${item.label}</a>`).join('')}</div></div>`;
@@ -213,21 +211,34 @@ if(document.body.id!=='home' && !pageOwnsUniverse && !window.SiteNavigation){
 }
 
 const audio = document.querySelector('#radio-audio');
-const equalizer = document.createElement('div');
-equalizer.className = 'radio-equalizer';
-equalizer.hidden = true;
-equalizer.setAttribute('aria-hidden', 'true');
-equalizer.innerHTML = equalizerBars;
-mount.querySelector('.header-tools').append(equalizer);
+const visualiser = document.createElement('canvas');
+visualiser.className = 'radio-visualiser';
+visualiser.setAttribute('aria-hidden', 'true');
+visualiser.hidden = true;
+visualiser.width = 420;
+visualiser.height = 116;
+mount.querySelector('.header-tools').append(visualiser);
 const toggle = document.querySelector('#radio-toggle');
 const status = document.querySelector('#radio-status');
 if (audio) {
 audio.controls = false;
 audio.hidden = true;
 toggle.hidden = false;
-const streamURL = audio.src;
+const streamURL = 'https://stream.radiorrr.com/radio.mp3';
+audio.crossOrigin = 'anonymous';
+audio.src = streamURL;
 let freshConnection = false;
 let retryStartup = false;
+let corsFallbackUsed = false;
+let analysisUnavailable = false;
+let audioContext;
+let analyser;
+let source;
+let frameId;
+let resumePending = false;
+let samples;
+let levels = Array(42).fill(0);
+let peaks = Array(42).fill(0);
 let connectionTimer;
 let playAttempt = 0;
 function clearConnectionTimer() {
@@ -239,11 +250,96 @@ function waitForStream() {
   connectionTimer = setTimeout(() => streamFailed('Stream timed out · Retry'), 15000);
 }
 function radioState(playing, message) {
-  equalizer.hidden = !playing;
+  if (!playing) stopVisualiser();
   toggle.textContent = playing ? 'Ⅱ' : '▶';
   toggle.setAttribute('aria-label', playing ? 'Pause Radio RRR' : 'Play Radio RRR');
   toggle.setAttribute('aria-pressed', String(playing));
   status.textContent = message;
+}
+function stopVisualiser() {
+  if (frameId) cancelAnimationFrame(frameId);
+  frameId = undefined;
+  visualiser.hidden = true;
+  if (audioContext && audioContext.state === 'running') void audioContext.suspend().catch(() => {});
+}
+function prepareAnalyser() {
+  if (analyser || corsFallbackUsed) return;
+  if (!audioContext) {
+    analysisUnavailable = true;
+    status.textContent = 'Live audio playing · visualiser unavailable';
+    return;
+  }
+  try {
+    // canplay in anonymous CORS mode confirms the stream permits Web Audio access.
+    if (!source) source = audioContext.createMediaElementSource(audio);
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.72;
+    source.connect(analyser);
+    analyser.connect(audioContext.destination);
+    samples = new Uint8Array(analyser.frequencyBinCount);
+    if (!audio.paused) resumeVisualiser();
+  } catch {
+    analyser = undefined;
+    analysisUnavailable = true;
+    if (source) {
+      try { source.connect(audioContext.destination); } catch { /* Already connected directly. */ }
+      void audioContext.resume().catch(() => {});
+    }
+    status.textContent = 'Live audio playing · analysis unavailable';
+  }
+}
+function renderVisualiser() {
+  if (!analyser || audio.paused || document.hidden || audioContext.state !== 'running') {
+    stopVisualiser();
+    return;
+  }
+  analyser.getByteFrequencyData(samples);
+  const ctx = visualiser.getContext('2d');
+  const width = visualiser.width;
+  const height = visualiser.height;
+  ctx.clearRect(0, 0, width, height);
+  const nyquist = audioContext.sampleRate / 2;
+  const minFreq = 35;
+  const maxFreq = Math.min(16000, nyquist);
+  const count = levels.length;
+  const gap = 4;
+  const barWidth = (width - gap * (count - 1)) / count;
+  for (let i = 0; i < count; i++) {
+    const low = minFreq * (maxFreq / minFreq) ** (i / count);
+    const high = minFreq * (maxFreq / minFreq) ** ((i + 1) / count);
+    const from = Math.max(1, Math.floor(low / nyquist * samples.length));
+    const to = Math.max(from + 1, Math.ceil(high / nyquist * samples.length));
+    let sum = 0;
+    for (let bin = from; bin < to && bin < samples.length; bin++) sum += samples[bin];
+    let energy = sum / Math.max(1, Math.min(to, samples.length) - from) / 255;
+    if (i < 9) energy = Math.min(1, energy * 1.75); // Kick and bass emphasis.
+    const target = Math.min(1, energy ** 0.78);
+    levels[i] = target > levels[i] ? levels[i] + (target - levels[i]) * 0.88 : levels[i] * 0.84;
+    peaks[i] = Math.max(levels[i], peaks[i] - 0.012);
+    const barHeight = Math.max(2, levels[i] * (height - 8));
+    const x = i * (barWidth + gap);
+    const color = i < 8 ? '#ff5252' : i < 26 ? '#00e676' : '#31ddff';
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 5 + levels[i] * 13;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#eaffff';
+    ctx.fillRect(x, height - 3 - peaks[i] * (height - 8), barWidth, 2);
+  }
+  frameId = requestAnimationFrame(renderVisualiser);
+}
+function resumeVisualiser() {
+  if (!analyser || audio.paused || document.hidden || frameId || resumePending) return;
+  resumePending = true;
+  void audioContext.resume().then(() => {
+    resumePending = false;
+    if (!audio.paused && !document.hidden && !frameId) {
+      visualiser.hidden = false;
+      frameId = requestAnimationFrame(renderVisualiser);
+    }
+  }).catch(() => { resumePending = false; status.textContent = 'Live audio playing · analysis unavailable'; });
 }
 function streamFailed(message, retry = true) {
   clearConnectionTimer();
@@ -260,6 +356,13 @@ function streamFailed(message, retry = true) {
 }
 async function startPlayback(message) {
   const attempt = ++playAttempt;
+  if (!corsFallbackUsed) {
+    audio.crossOrigin = 'anonymous';
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!audioContext && AudioContextClass) {
+      try { audioContext = new AudioContextClass(); } catch { audioContext = undefined; }
+    }
+  }
   if (freshConnection || audio.error || audio.ended) {
     // Force a new connection only after an interruption. First play
     // uses the direct station URL already set on the audio element.
@@ -292,7 +395,8 @@ toggle.addEventListener('click', () => {
 audio.addEventListener('playing', () => {
   retryStartup = false;
   clearConnectionTimer();
-  radioState(true, 'Live audio playing');
+  radioState(true, analysisUnavailable ? 'Live audio playing · visualiser unavailable' : 'Live audio playing');
+  resumeVisualiser();
 });
 audio.addEventListener('pause', () => {
   if (!audio.paused || freshConnection || audio.ended) return;
@@ -301,13 +405,28 @@ audio.addEventListener('pause', () => {
 });
 for (const event of ['waiting', 'stalled']) audio.addEventListener(event, () => {
   if (audio.paused) return;
-  equalizer.hidden = true;
+  stopVisualiser();
   status.textContent = 'Buffering…';
   waitForStream();
 });
 audio.addEventListener('ended', () => streamFailed('Stream ended · Retry', false));
 audio.addEventListener('error', () => {
-  if (audio.error) streamFailed('Stream unavailable · Retry');
+  if (!audio.error) return;
+  if (!corsFallbackUsed && audio.crossOrigin === 'anonymous') {
+    // A failed CORS response must not prevent ordinary media playback.
+    corsFallbackUsed = true;
+    audio.removeAttribute('crossorigin');
+    stopVisualiser();
+    retryStartup = true;
+    streamFailed('Retrying audio · analysis unavailable');
+    return;
+  }
+  streamFailed('Stream unavailable · Retry');
+});
+audio.addEventListener('canplay', prepareAnalyser);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopVisualiser();
+  else if (!audio.paused) resumeVisualiser();
 });
 
 
