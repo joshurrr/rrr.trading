@@ -21,7 +21,8 @@
   const text=value=>typeof value==='string' && value.trim()?value.slice(0,80):'Unknown';
   // Names already verified against the Bybit linear contract catalogue in asset-analysis.js.
   const verifiedAssetNames={AKEUSDT:'Akedo',JCTUSDT:'Janction',BTCUSDT:'Bitcoin',ETHUSDT:'Ethereum',
-    SOLUSDT:'Solana',XRPUSDT:'XRP',ADAUSDT:'Cardano',DOGEUSDT:'Dogecoin',LINKUSDT:'Chainlink',UAIUSDT:'UnifAI Network',ZECUSDT:'Zcash'};
+    SOLUSDT:'Solana',XRPUSDT:'XRP',ADAUSDT:'Cardano',DOGEUSDT:'Dogecoin',LINKUSDT:'Chainlink',UAIUSDT:'UnifAI Network',
+    ZECUSDT:'Zcash',EVAUSDT:'EVA'};
   const tone=(node,value)=>{const n=number(value);node.dataset.pnl=n===null?'unknown':n>0?'profit':n<0?'loss':'flat';};
   const signedMoney=value=>number(value)===null?'Unavailable':(number(value)>0?'+':'')+money(value);
   const age=value=>{
