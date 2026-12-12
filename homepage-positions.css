@@ -219,3 +219,40 @@
   #home #v4-overview #home-position-list { grid-template-columns:minmax(0,1fr); }
   #home #home-position-list > :is(.home-position,.home-research-terminal,.home-grid-centred) { grid-column:1; }
 }
+
+/* Scoped readability refinements for the Open Positions trading cards. */
+#home #v4-overview #home-demo-positions {
+  --text:#F1F5F9;
+  --muted:#8FA6B8;
+  --position-label:#B0C4D4;
+}
+#home #v4-overview #home-demo-positions .home-position-identity h3 { color:var(--text); font-size:22px; line-height:1.2; }
+#home #v4-overview #home-demo-positions .home-position-instrument { color:var(--position-label); font-size:11px; line-height:1.35; }
+#home #v4-overview #home-demo-positions .home-position-timing strong { color:#E2E8F0; line-height:1.3; font-variant-numeric:tabular-nums; }
+#home #v4-overview #home-demo-positions .home-position-timing small { color:var(--muted); font-size:11px; line-height:1.35; }
+#home #v4-overview #home-demo-positions .home-position-financial { row-gap:10px; }
+#home #v4-overview #home-demo-positions .home-position-profit > span:first-child { color:var(--position-label); font-size:12px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-position-pnl-percent { color:var(--muted); font-size:12px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-position-allocation dt { color:var(--position-label); font-size:12px; font-weight:500; line-height:1.35; }
+#home #v4-overview #home-demo-positions .home-position-allocation dd { color:#E2E8F0; font-size:13px; font-weight:600; line-height:1.35; font-variant-numeric:tabular-nums; }
+#home #v4-overview #home-demo-positions .home-position-observed { color:var(--muted); font-size:10px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-protection-status,
+#home #v4-overview #home-demo-positions .home-ai-decision { font-size:11px; line-height:1.35; }
+#home #v4-overview #home-demo-positions .home-protection-details { color:var(--position-label); font-size:12px; line-height:1.45; }
+#home #v4-overview #home-demo-positions .home-protection-details summary { color:var(--cyan); font-size:12px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-protection-fields dt { color:var(--position-label); font-size:12px; font-weight:500; line-height:1.35; }
+#home #v4-overview #home-demo-positions .home-protection-fields dd { color:#E2E8F0; font-size:13px; font-weight:600; line-height:1.35; font-variant-numeric:tabular-nums; }
+#home #v4-overview #home-demo-positions .home-position-stopline { color:var(--position-label); font-size:12px; line-height:1.45; }
+#home #v4-overview #home-demo-positions .home-position-review-outcome { color:var(--position-label); font-size:11px; line-height:1.45; }
+#home #v4-overview #home-demo-positions .home-position-reviewed { color:var(--muted); font-size:11px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-protection-note { color:var(--muted); font-size:10px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-chart-legend dt { color:var(--position-label); font-size:11px; line-height:1.3; }
+#home #v4-overview #home-demo-positions .home-chart-legend dd { color:#E2E8F0; font-size:12px; line-height:1.3; font-variant-numeric:tabular-nums; }
+#home #v4-overview #home-demo-positions .home-chart-label.entry dt,
+#home #v4-overview #home-demo-positions .home-chart-label.entry dd { color:var(--position-label); }
+#home #v4-overview #home-demo-positions .home-chart-label.current dt,
+#home #v4-overview #home-demo-positions .home-chart-label.current dd { color:#38efba; }
+#home #v4-overview #home-demo-positions .home-chart-label.stop dt,
+#home #v4-overview #home-demo-positions .home-chart-label.stop dd { color:#ff557b; }
+#home #v4-overview #home-demo-positions .home-chart-note { color:var(--muted); font-size:10px; line-height:1.4; }
+#home #v4-overview #home-demo-positions .home-position-sort { color:var(--position-label); }
