@@ -242,9 +242,6 @@ let recentHighs = Array(28).fill(0);
 let recentLows = Array(28).fill(0);
 let trends = Array(28).fill(1);
 let bandReady = Array(28).fill(false);
-let bassEnvelope = 0;
-let bassBaseline = 0;
-let kickPulse = 0;
 let connectionTimer;
 let playAttempt = 0;
 function clearConnectionTimer() {
@@ -266,9 +263,6 @@ function stopVisualiser() {
   if (frameId) cancelAnimationFrame(frameId);
   frameId = undefined;
   visualiser.hidden = true;
-  for (const property of ['--radio-kick-glow','--radio-kick-spread','--radio-kick-alpha','--radio-kick-scale','--radio-kick-ring']) {
-    toggle.style.removeProperty(property);
-  }
   if (audioContext && audioContext.state === 'running') void audioContext.suspend().catch(() => {});
 }
 function prepareAnalyser() {
@@ -312,21 +306,6 @@ function renderVisualiser() {
   const nyquist = audioContext.sampleRate / 2;
   const minFreq = 35;
   const maxFreq = Math.min(16000, nyquist);
-  const bassFrom = Math.max(1, Math.floor(40 / nyquist * samples.length));
-  const bassTo = Math.max(bassFrom + 1, Math.ceil(150 / nyquist * samples.length));
-  let bassSum = 0;
-  for (let bin = bassFrom; bin < bassTo && bin < samples.length; bin++) bassSum += samples[bin];
-  const bassEnergy = bassSum / Math.max(1, Math.min(bassTo, samples.length) - bassFrom) / 255;
-  bassEnvelope = bassEnergy > bassEnvelope ? bassEnvelope + (bassEnergy - bassEnvelope) * 0.55 : bassEnvelope * 0.84;
-  bassBaseline += (bassEnvelope - bassBaseline) * 0.025;
-  const kickAttack = Math.max(0, bassEnvelope - bassBaseline - 0.035);
-  kickPulse = Math.max(Math.min(1, kickAttack * 4.5), kickPulse * 0.82);
-  const impact = Math.min(1, kickPulse + bassEnvelope * 0.12);
-  toggle.style.setProperty('--radio-kick-glow', `${8 + impact * 26}px`);
-  toggle.style.setProperty('--radio-kick-spread', `${14 + impact * 36}px`);
-  toggle.style.setProperty('--radio-kick-alpha', String(0.15 + impact * 0.6));
-  toggle.style.setProperty('--radio-kick-scale', String(1 + impact * 0.055));
-  toggle.style.setProperty('--radio-kick-ring', `${impact * 6}px`);
   const count = levels.length;
   const slotWidth = width / count;
   const bodyWidth = slotWidth * 0.72;
