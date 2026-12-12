@@ -329,10 +329,10 @@ function renderVisualiser() {
   toggle.style.setProperty('--radio-kick-ring', `${impact * 6}px`);
   const count = levels.length;
   const slotWidth = width / count;
-  const bodyWidth = slotWidth * 0.64;
-  const chartTop = 10;
-  const chartBottom = height - 12;
-  const yFor = value => chartBottom - value * (chartBottom - chartTop);
+  const bodyWidth = slotWidth * 0.72;
+  const chartTop = 28;
+  const chartBottom = height - 8;
+  const yFor = value => chartBottom - Math.sqrt(Math.max(0, value)) * (chartBottom - chartTop);
   for (let i = 0; i < count; i++) {
     const low = minFreq * (maxFreq / minFreq) ** (i / count);
     const high = minFreq * (maxFreq / minFreq) ** ((i + 1) / count);
@@ -363,20 +363,24 @@ function renderVisualiser() {
     const openY = yFor(open);
     const closeY = yFor(close);
     const bodyTop = Math.min(openY, closeY);
-    const bodyHeight = Math.max(3, Math.abs(closeY - openY));
+    const bodyHeight = Math.max(4, Math.abs(closeY - openY));
     const highY = yFor(recentHighs[i]);
     const lowY = yFor(recentLows[i]);
     const peakStrength = Math.min(1, close * 0.65 + (recentHighs[i] - recentLows[i]) * 1.6);
     const color = trends[i] > 0 ? '#00e676' : '#ff5252';
     ctx.shadowColor = color;
-    ctx.shadowBlur = 2 + peakStrength * 8;
+    ctx.shadowBlur = 3 + peakStrength * 12;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(center, highY);
     ctx.lineTo(center, lowY);
     ctx.stroke();
-    ctx.fillStyle = color;
+    const bodyGradient = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyHeight);
+    bodyGradient.addColorStop(0, trends[i] > 0 ? '#8affbd' : '#ffaaa5');
+    bodyGradient.addColorStop(0.35, color);
+    bodyGradient.addColorStop(1, color);
+    ctx.fillStyle = bodyGradient;
     ctx.fillRect(x, bodyTop, bodyWidth, bodyHeight);
     ctx.shadowBlur = 0;
   }
