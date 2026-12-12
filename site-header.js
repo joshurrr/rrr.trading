@@ -237,8 +237,11 @@ let source;
 let frameId;
 let resumePending = false;
 let samples;
-let levels = Array(42).fill(0);
-let peaks = Array(42).fill(0);
+let levels = Array(28).fill(0);
+let recentHighs = Array(28).fill(0);
+let recentLows = Array(28).fill(0);
+let trends = Array(28).fill(1);
+let bandReady = Array(28).fill(false);
 let bassEnvelope = 0;
 let bassBaseline = 0;
 let kickPulse = 0;
@@ -305,6 +308,7 @@ function renderVisualiser() {
   const width = visualiser.width;
   const height = visualiser.height;
   ctx.clearRect(0, 0, width, height);
+  ctx.lineCap = 'square';
   const nyquist = audioContext.sampleRate / 2;
   const minFreq = 35;
   const maxFreq = Math.min(16000, nyquist);
@@ -324,8 +328,11 @@ function renderVisualiser() {
   toggle.style.setProperty('--radio-kick-scale', String(1 + impact * 0.055));
   toggle.style.setProperty('--radio-kick-ring', `${impact * 6}px`);
   const count = levels.length;
-  const gap = 4;
-  const barWidth = (width - gap * (count - 1)) / count;
+  const slotWidth = width / count;
+  const bodyWidth = slotWidth * 0.64;
+  const chartTop = 10;
+  const chartBottom = height - 12;
+  const yFor = value => chartBottom - value * (chartBottom - chartTop);
   for (let i = 0; i < count; i++) {
     const low = minFreq * (maxFreq / minFreq) ** (i / count);
     const high = minFreq * (maxFreq / minFreq) ** ((i + 1) / count);
@@ -337,18 +344,41 @@ function renderVisualiser() {
     const isBass = i < 9;
     if (isBass) energy *= 0.95;
     const target = isBass ? Math.min(0.82, energy ** 1.35) : Math.min(0.95, energy ** 0.78);
-    levels[i] = target > levels[i] ? levels[i] + (target - levels[i]) * 0.88 : levels[i] * 0.84;
-    peaks[i] = Math.max(levels[i], peaks[i] - 0.012);
-    const barHeight = Math.max(2, levels[i] * (height - 8));
-    const x = i * (barWidth + gap);
-    const color = i < 8 ? '#ff5252' : i < 26 ? '#00e676' : '#31ddff';
+    if (!bandReady[i]) {
+      levels[i] = target;
+      recentHighs[i] = target;
+      recentLows[i] = target;
+      bandReady[i] = true;
+    }
+    const open = levels[i];
+    levels[i] = target > open ? open + (target - open) * 0.88 : open + (target - open) * 0.84;
+    const close = levels[i];
+    const delta = close - open;
+    if (delta > 0.025) trends[i] = 1;
+    else if (delta < -0.025) trends[i] = -1;
+    recentHighs[i] = Math.max(close, recentHighs[i] - 0.006);
+    recentLows[i] = Math.min(close, recentLows[i] + 0.006);
+    const x = i * slotWidth + (slotWidth - bodyWidth) / 2;
+    const center = i * slotWidth + slotWidth / 2;
+    const openY = yFor(open);
+    const closeY = yFor(close);
+    const bodyTop = Math.min(openY, closeY);
+    const bodyHeight = Math.max(3, Math.abs(closeY - openY));
+    const highY = yFor(recentHighs[i]);
+    const lowY = yFor(recentLows[i]);
+    const peakStrength = Math.min(1, close * 0.65 + (recentHighs[i] - recentLows[i]) * 1.6);
+    const color = trends[i] > 0 ? '#00e676' : '#ff5252';
     ctx.shadowColor = color;
-    ctx.shadowBlur = 5 + levels[i] * 13;
+    ctx.shadowBlur = 2 + peakStrength * 8;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(center, highY);
+    ctx.lineTo(center, lowY);
+    ctx.stroke();
     ctx.fillStyle = color;
-    ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+    ctx.fillRect(x, bodyTop, bodyWidth, bodyHeight);
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#eaffff';
-    ctx.fillRect(x, height - 3 - peaks[i] * (height - 8), barWidth, 2);
   }
   frameId = requestAnimationFrame(renderVisualiser);
 }
