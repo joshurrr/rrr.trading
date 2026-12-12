@@ -51,6 +51,8 @@
 [data-site-header] .radio button[aria-pressed="true"]:hover{background:linear-gradient(150deg,#198374 0%,#104957 52%,#091a28 100%);border-color:#a2ffd8;box-shadow:0 0 7px rgba(0,230,118,.22),inset 0 1px 0 rgba(255,255,255,.3),inset 0 -4px 9px rgba(0,0,0,.5)}
 [data-site-header] .radio button:focus-visible{outline:3px solid #e3fbff;outline-offset:5px}
 [data-site-header] .radio strong{grid-column:2;grid-row:1;align-self:end;font-size:13px;line-height:1.4;letter-spacing:.5px;white-space:nowrap}
+[data-site-header] .radio strong a{display:inline-block;color:#f2fcff;text-shadow:0 0 var(--radio-title-glow,2px) rgba(103,220,242,.95),0 0 var(--radio-title-halo,5px) rgba(0,230,118,.35);transform:scale(var(--radio-title-scale,1));transform-origin:center}
+[data-site-header] .radio strong a:hover{color:#9bf6ff;text-decoration:underline;text-underline-offset:3px}
 [data-site-header] .radio audio{grid-column:1/-1;width:100%}
 [data-site-header] .header-note{font-weight:650;grid-column:2;grid-row:2;display:flex;align-items:center;align-self:start;gap:5px;color:#c1ccda;font-size:10px;letter-spacing:0;line-height:1.5;white-space:nowrap}
 [data-site-header] .header-note .dot{width:6px;height:6px;margin:0;border-radius:50%;background:#ff3545;box-shadow:0 0 5px #ff3545,0 0 11px rgba(255,53,69,.65);flex-shrink:0}
@@ -82,6 +84,7 @@
 }
 @media(prefers-reduced-motion:reduce){
   [data-site-header] .live-dot::after,[data-site-header] .radio button[aria-pressed="true"]{animation:none}
+  [data-site-header] .radio strong a{transform:none!important;text-shadow:0 0 3px rgba(103,220,242,.55)}
   [data-site-header] .header-asset{transition:none}
 }
 

@@ -220,6 +220,7 @@ visualiser.height = 116;
 mount.querySelector('.header-tools').append(visualiser);
 const toggle = document.querySelector('#radio-toggle');
 const status = document.querySelector('#radio-status');
+const radioTitle = mount.querySelector('.radio strong a');
 if (audio) {
 audio.controls = false;
 audio.hidden = true;
@@ -263,6 +264,11 @@ function stopVisualiser() {
   if (frameId) cancelAnimationFrame(frameId);
   frameId = undefined;
   visualiser.hidden = true;
+  if (radioTitle) {
+    radioTitle.style.removeProperty('--radio-title-glow');
+    radioTitle.style.removeProperty('--radio-title-halo');
+    radioTitle.style.removeProperty('--radio-title-scale');
+  }
   if (audioContext && audioContext.state === 'running') void audioContext.suspend().catch(() => {});
 }
 function prepareAnalyser() {
@@ -362,6 +368,12 @@ function renderVisualiser() {
     ctx.fillStyle = bodyGradient;
     ctx.fillRect(x, bodyTop, bodyWidth, bodyHeight);
     ctx.shadowBlur = 0;
+  }
+  if (radioTitle) {
+    const musicLevel = Math.min(1, levels.reduce((sum, level) => sum + level, 0) / levels.length * 1.65);
+    radioTitle.style.setProperty('--radio-title-glow', `${2 + musicLevel * 4}px`);
+    radioTitle.style.setProperty('--radio-title-halo', `${5 + musicLevel * 10}px`);
+    radioTitle.style.setProperty('--radio-title-scale', String(1 + musicLevel * 0.012));
   }
   frameId = requestAnimationFrame(renderVisualiser);
 }
