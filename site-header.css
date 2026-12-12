@@ -44,7 +44,9 @@
 [data-site-header] .header-asset-note{font-size:12px;color:#c1ccda;white-space:normal;overflow-wrap:anywhere}
 [data-site-header] .header-tools{grid-column:3;grid-row:1;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;min-width:0;max-width:100%;justify-self:end;align-self:start}
 [data-site-header] .radio{display:contents}
-[data-site-header] .radio button{grid-column:1;grid-row:1/3;position:relative;display:grid;place-items:center;width:52px;height:52px;padding:0;background:radial-gradient(circle at 35% 30%,#176a8a,#082c49 75%);color:#e3fbff;border:1px solid #52e6ff;border-radius:50%;font:20px/1 system-ui,sans-serif;text-shadow:0 0 7px #31ddff;box-shadow:0 0 8px rgba(49,221,255,.45),inset 0 0 10px rgba(49,221,255,.2);cursor:pointer}
+[data-site-header] .radio button{grid-column:1;grid-row:1/3;position:relative;display:grid;place-items:center;width:52px;height:52px;padding:0;background:radial-gradient(circle at 35% 30%,#176a8a,#082c49 75%);color:#e3fbff;border:1px solid #52e6ff;border-radius:50%;font:20px/1 system-ui,sans-serif;text-shadow:0 0 7px #31ddff;box-shadow:0 0 8px rgba(49,221,255,.45),inset 0 0 10px rgba(49,221,255,.2);transition:transform 80ms linear,box-shadow 80ms linear;cursor:pointer}
+[data-site-header] .radio button[aria-pressed="true"]{transform:scale(var(--radio-kick-scale,1));box-shadow:0 0 var(--radio-kick-glow,8px) rgba(49,221,255,.7),0 0 var(--radio-kick-spread,14px) rgba(0,230,118,var(--radio-kick-alpha,.15)),inset 0 0 10px rgba(49,221,255,.25)}
+[data-site-header] .radio button[aria-pressed="true"]::after{content:"";position:absolute;inset:calc(-3px - var(--radio-kick-ring,0px));border:1px solid rgba(0,230,118,var(--radio-kick-alpha,.15));border-radius:50%;box-shadow:0 0 12px rgba(0,230,118,var(--radio-kick-alpha,.15));pointer-events:none}
 [data-site-header] .radio button[aria-pressed="false"]{animation:radio-neon-pulse 2.5s ease-in-out infinite}
 [data-site-header] .radio button[aria-pressed="false"]::after{content:"";position:absolute;inset:-4px;border:1px solid rgba(82,230,255,.65);border-radius:50%;pointer-events:none;animation:radio-neon-halo 2.5s ease-out infinite}
 [data-site-header] .radio button:focus-visible{outline:3px solid #e3fbff;outline-offset:5px}
@@ -82,6 +84,7 @@
 @media(prefers-reduced-motion:reduce){
   [data-site-header] .radio button[aria-pressed="false"],[data-site-header] .radio button[aria-pressed="false"]::after,[data-site-header] .live-dot::after{animation:none}
   [data-site-header] .radio button[aria-pressed="false"]::after{opacity:0}
+  [data-site-header] .radio button{transition:none}
   [data-site-header] .header-asset{transition:none}
 }
 
