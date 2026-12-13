@@ -85,6 +85,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
         statisticsComplete,
         openGross,openStale:staleNet||staleGross,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
         positionLimit:Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
+        capacityAvailable:available&&typeof data.entry_capacity_available==='boolean'?data.entry_capacity_available:null,
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
         longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
     }
@@ -111,7 +112,8 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
     const positionsNote=$('performance-positions-note');
     if(result.positions===null){positionsNote.textContent='Inventory unavailable';positionsNote.dataset.tone='neutral';}
     else if(result.stale){positionsNote.textContent='Last verified inventory';positionsNote.dataset.tone='neutral';}
-    else if(result.positionLimit===null){positionsNote.textContent='Position limit unavailable';positionsNote.dataset.tone='neutral';}
+    else if(result.capacityAvailable===false){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
+    else if(result.positionLimit===null){positionsNote.textContent=result.capacityAvailable===true?'Below position limit':'Capacity unknown';positionsNote.dataset.tone='neutral';}
     else if(result.positions>=result.positionLimit){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
     else{positionsNote.textContent=(result.positionLimit-result.positions)+' available';positionsNote.dataset.tone='neutral';}
 const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):

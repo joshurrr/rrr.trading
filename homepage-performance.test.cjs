@@ -11,6 +11,10 @@ const live=(served,asOf,values={})=>({version:'live-read-api-v1',mode:'bybit_liv
   open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,as_of:iso(asOf),expires_at:iso(asOf+60000),items:[]}});
 
 let cache=createRetention(),complete=live(now-1000,now-1000);
+for(const flag of [true,false,null,undefined,'false']){
+  const snapshot={...live(now,now),entry_capacity_available:flag};
+  assert.equal(model(snapshot,now).capacityAvailable,typeof flag==='boolean'?flag:null);
+}
 let merged=cache.apply(complete,now),result=model(merged,{},now);
 assert.equal(result.net,2);assert.equal(result.fees,.4);assert.equal(result.trades.length,1);
 assert.equal(result.trades[0].funding,'-0.25','verified history retains its funding field');
