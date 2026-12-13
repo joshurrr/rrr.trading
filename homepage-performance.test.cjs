@@ -15,6 +15,18 @@ let merged=cache.apply(complete,now),result=model(merged,{},now);
 assert.equal(result.net,2);assert.equal(result.fees,.4);assert.equal(result.trades.length,1);
 assert.equal(result.trades[0].funding,'-0.25','verified history retains its funding field');
 assert.equal(result.positions,0);assert.equal(result.open,0,'verified Bybit flat inventory is a valid zero');
+const mixed=live(now,now);
+const row={availability:'AVAILABLE',mark_observed_at:iso(now),mark_expires_at:iso(now+10000),current_mark:'100'};
+mixed.open_positions.items=[{...row,unrealized_pnl:'2',financials:{estimated_net_pnl_usdt:'1.5'}},
+  {...row,unrealized_pnl:'0',financials:{estimated_net_pnl_usdt:null}}];
+result=model(mixed,{},now);
+assert.equal(result.open,2,'all gross when fees are missing on one position');
+assert.equal(result.openGross,true);
+assert.equal(model(mixed,{},now+11000).openStale,true);
+mixed.open_positions.items[1].unrealized_pnl=null;
+assert.equal(model(mixed,{},now).open,null,'do not report a partial sum');
+mixed.open_positions.items[1].financials.estimated_net_pnl_usdt=0;
+assert.equal(model(mixed,{},now).open,1.5,'prefer complete net including zero');
 const stalePosition=live(now,now);
 stalePosition.open_positions={availability:'STALE',inventory_availability:'AVAILABLE',verified_inventory:true,as_of:iso(now-300000),expires_at:iso(now-1000),items:[
   {id:'bybit-sol',position_type:'BYBIT_LIVE',exchange:'bybit',instrument_type:'linear_perpetual',

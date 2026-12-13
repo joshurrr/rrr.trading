@@ -64,16 +64,26 @@
         stamp(row.closed_at)<=asOf&&stamp(row.entered_at)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0);
       const freshNet=available&&items.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null);
       const staleNet=known&&!freshNet&&items.every(p=>number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt)!==null);
+      // Use one basis across the entire inventory, even if only one net estimate is missing.
+      const gross=known&&!freshNet&&!staleNet?items.map(p=>{
+        const observed=stamp(p.mark_observed_at),expires=stamp(p.mark_expires_at);
+        if(observed===null||observed>now||expires===null||expires<=observed)return null;
+        if(p.availability==='AVAILABLE'&&number(p.current_mark)>0)return number(p.unrealized_pnl);
+        if(p.availability==='STALE'&&number(p.last_known_mark)>0)return number(p.last_known_unrealized_pnl);
+        return null;
+      }):null;
+      const openGross=gross!==null&&gross.every(value=>value!==null);
+      const staleGross=openGross&&(!available||items.some(p=>p.availability==='STALE'||stamp(p.mark_expires_at)<=now));
       const open=freshNet?items.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
-        staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):null;
-      const openAsOf=staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
+        staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
+      const openAsOf=staleGross?items.reduce((time,p)=>Math.min(time,stamp(p.mark_observed_at)),Infinity):staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
 return {live:true,trades,complete,availability:historyAvailability,stale:!available,
         served_at:data.served_at,asOf:history?.as_of||source?.as_of,count:statisticsComplete?count:null,wins:statisticsComplete?wins:null,
         net:statisticsComplete?number(aggregate.net_pnl_24h):null,open,fees:feesKnown?number(feeMetric.execution_fees_24h):null,
         statsAvailability,feesAvailability,statsAsOf:aggregate?.as_of??history?.performance?.as_of??history?.as_of,
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
         statisticsComplete,
-        openStale:staleNet,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
+        openGross,openStale:staleNet||staleGross,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
         positionLimit:Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
         positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
         longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
@@ -112,7 +122,9 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
       result.live&&result.statsAvailability==='STALE'?staleAggregate:'Net after recorded fees';
     $('performance-closed-note').textContent=result.live&&result.statisticsComplete?
       (result.statsAvailability==='STALE'?staleAggregate:'Completed trades in the last 24h'):historyNote;
-    $('performance-open-note').textContent=result.open===null?'Net valuation unavailable':result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
+    $('performance-open-note').textContent=result.open===null?'Valuation unavailable':
+      result.openGross?(result.openStale?'STALE · Gross before fees · '+asOfNote(new Date(result.openAsOf).toISOString()):'Gross · before fees'):
+      result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
     $('performance-fees-note').textContent=result.fees===null?'Complete recorded fee evidence unavailable':result.live&&result.feesAvailability==='STALE'?'STALE · Last verified execution fees as of '+asOfNote(result.feesAsOf):'Recorded entry / exit execution fees';
     const rate=result.count>0?100*result.wins/result.count:null;
     const winRate=$('performance-win-rate');
