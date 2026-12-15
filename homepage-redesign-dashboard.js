@@ -133,6 +133,21 @@
     const lead=Math.round((up-down)*100)/100;
     return lead>=10?'positive':lead<=-10?'negative':'neutral';
   }
+  function sampledCondition(daily,frames){
+    if(!daily||daily.state==='UNAVAILABLE')return ['neutral','Market breadth unavailable','24-hour crypto breadth is unavailable.'];
+    if(daily.state==='STALE')return ['neutral','Market breadth stale','The 24-hour crypto reading has expired.'];
+    const direction=breadthDirection(daily);
+    const current=frames.filter(frame=>frame.state==='CURRENT'&&frame.covered>0&&frame.tone);
+    const short=frames.slice(0,2).map(frame=>frame.state==='CURRENT'&&frame.covered>0
+      ?breadthDirection({up:frame.up*frame.tracked/frame.covered,down:frame.down*frame.tracked/frame.covered}):null);
+    const limited=daily.partial||current.length<frames.length||current.some(frame=>frame.covered<frame.tracked);
+    const suffix=limited?' Coverage is limited.':'';
+    if(direction==='negative'&&short.every(value=>value==='positive'))return ['mixed','Recovery attempt','Short-term sampled crypto participation is improving against bearish 24-hour breadth.'+suffix];
+    if(direction==='positive'&&short.every(value=>value==='negative'))return ['mixed','Bullish market – short-term pullback','Short-term sampled crypto participation is weaker than 24-hour breadth.'+suffix];
+    if(direction==='positive')return ['positive','Bullish market','More crypto perpetuals are advancing than declining over 24 hours.'+suffix];
+    if(direction==='negative')return ['negative','Bearish market','More crypto perpetuals are declining than advancing over 24 hours.'+suffix];
+    return ['mixed','Mixed market','24-hour crypto advances and declines are near balance.'+suffix];
+  }
   function participationDivergence(daily,frames){
     if(daily?.state!=='CURRENT'||daily.partial||frames.some(frame=>!frame.tone||frame.covered!==frame.tracked))return null;
     const higher=[...frames.slice(1),daily].map(breadthDirection);
@@ -149,7 +164,10 @@
   function breadthCondition(daily,frames,assets){
     if(!daily||daily.state==='UNAVAILABLE')return ['neutral','24H MARKET EVIDENCE UNAVAILABLE','Current 24-hour market breadth is unavailable; direction is not classified.'];
     if(daily.state==='STALE')return ['neutral','24H MARKET BREADTH STALE','The 24-hour breadth reading has expired; direction is not classified from stale data.'];
-    if(daily.partial)return ['neutral','24H MARKET BREADTH INCOMPLETE','24-hour breadth coverage is partial; direction is not classified from incomplete data.'];
+    if(daily.partial){
+      const [tone,title,note]=breadthCondition({...daily,partial:false},frames,assets);
+      return [tone,title,note+' 24-hour coverage is partial.'];
+    }
     const dailyDirection=breadthDirection(daily);
     const market=dailyDirection==='positive'?'BULLISH':dailyDirection==='negative'?'BEARISH':null;
     if(!market){
@@ -290,10 +308,8 @@
       total.title='Source · '+date(daily.source);
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
-    const sampledCurrent=intraday.sampled&&daily?.state==='CURRENT'&&!daily.partial&&
-      frames.every(frame=>frame.state==='CURRENT'&&frame.covered>0);
     const [tone,title,note]=intraday.sampled
-      ? [sampledCurrent?'sampled':'neutral','SAMPLED CRYPTO BREADTH','Intraday returns compare ticker samples for up to 200 liquid contracts. The 24h reading covers eligible Bybit crypto perpetuals.']
+      ? sampledCondition(daily,frames)
       : breadthCondition(daily,frames,assets||[]);
     const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
@@ -373,6 +389,11 @@
     condition.dataset.tone='neutral';title.textContent='BYBIT-LISTED EQUITY SUBSET';
     note.textContent='Rolling 24h perpetual changes. Cash-equity market breadth is unavailable.';
     if(state==='UNAVAILABLE'){summary.append(node('li','Stock breadth unavailable'));return;}
+    const direction=breadthDirection({up:100*frame.advancing/frame.covered,down:100*frame.declining/frame.covered});
+    condition.dataset.tone=state==='STALE'?'neutral':direction==='neutral'?'mixed':direction;
+    title.textContent=state==='STALE'?'Stock breadth stale':direction==='positive'?'Bullish stock perpetuals':direction==='negative'?'Bearish stock perpetuals':'Mixed stock perpetuals';
+    note.textContent='24-hour Bybit-listed stock perpetual participation.'+(stock.status==='PARTIAL'||frame.covered<frame.eligible?' Coverage is limited.':'')+
+      ' Intraday stock momentum is unavailable.';
     const percent=count=>fmt(100*count/frame.covered)+'%';
     const up=node('span',percent(frame.advancing)+' Advancing'),down=node('span',percent(frame.declining)+' Declining');
     up.className='home-breadth-up';down.className='home-breadth-down';
