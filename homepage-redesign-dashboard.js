@@ -73,6 +73,26 @@
   const timeframes=[['5m','5 Min'],['15m','15 Min'],['1h','1 Hour'],['4h','4 Hour']];
   let signature='';
   let breadthView='crypto';
+  const breadthSnapshots={crypto:null,stock:null};
+  function retainBreadth(overview,now){
+    const daily=overview.breadth,values=daily?.values||{},sampled=overview.sampled_breadth;
+    const cryptoValid=viewState(daily,now)!=='UNAVAILABLE'&&['AVAILABLE','PARTIAL'].includes(daily?.health)&&
+      Number.isInteger(values.assets_included)&&values.assets_included>0&&
+      [values.rising_24h_pct,values.falling_24h_pct].every(n=>Number.isFinite(n)&&n>=0)&&
+      values.rising_24h_pct+values.falling_24h_pct<=100&&
+      (!sampled||sampled.frames?.['24h']?.valid>0&&sampled.source_at===daily.source_at);
+    const stock=overview.stock_breadth,f=stock?.frames?.['24h'];
+    const stockValid=stock?.version==='bybit-stock-breadth-v1'&&stock.universe==='bybit_listed_equity_perpetual_subset'&&
+      viewState({...stock,state:stock.status==='STALE'?'STALE':'CURRENT'},now)!=='UNAVAILABLE'&&
+      ['AVAILABLE','PARTIAL','STALE'].includes(stock.status)&&f&&
+      ['eligible','covered','advancing','declining','unchanged'].every(k=>Number.isInteger(f[k])&&f[k]>=0)&&
+      f.covered>0&&f.covered<=f.eligible&&f.advancing+f.declining+f.unchanged===f.covered;
+    if(cryptoValid&&(!breadthSnapshots.crypto||stamp(daily.source_at)>=stamp(breadthSnapshots.crypto.breadth.source_at)))
+      breadthSnapshots.crypto={breadth:daily,sampled_breadth:sampled,crypto_breadth:overview.crypto_breadth};
+    if(stockValid&&(!breadthSnapshots.stock||stamp(stock.source_at)>=stamp(breadthSnapshots.stock.source_at)))
+      breadthSnapshots.stock=stock;
+    return {...overview,...breadthSnapshots.crypto,stock_breadth:breadthSnapshots.stock};
+  }
   const prices=new Map(); // Last validated quote per full instrument identity, page memory only.
   const quoteIdentity=(item,symbol)=>{
     const supplied=item?.identity||item||{};
@@ -100,8 +120,12 @@
         return {label,state:frameState,source,sampled:true,warming:!retained&&frame?.status==='WARMING_UP'};
       }
       const up=100*frame.bullish/tracked,down=100*frame.bearish/tracked;
+      const momentum=retained?null:breadth?.display_momentum?.[key];
+      const paired=Number.isInteger(momentum?.paired)&&momentum.paired>0&&momentum.paired<=covered?momentum.paired:null;
       return {label,state:frameState,source,sampled:true,baseline:frame.baseline_at,tracked,covered,up,down,
         neutral:100*frame.neutral/tracked,missing:100*(tracked-covered)/tracked,
+        median:num(momentum?.median_pct),paired,delta:paired?num(momentum?.delta_pp):null,
+        improving:paired?num(momentum?.improving_pct):null,deteriorating:paired?num(momentum?.deteriorating_pct):null,
         tone:up>down?'positive':down>up?'negative':'neutral'};
     });
   }
@@ -132,21 +156,6 @@
   function breadthDirection({up,down}){
     const lead=Math.round((up-down)*100)/100;
     return lead>=10?'positive':lead<=-10?'negative':'neutral';
-  }
-  function sampledCondition(daily,frames){
-    if(!daily||daily.state==='UNAVAILABLE')return ['neutral','Market breadth unavailable','24-hour crypto breadth is unavailable.'];
-    if(daily.state==='STALE')return ['neutral','Market breadth stale','The 24-hour crypto reading has expired.'];
-    const direction=breadthDirection(daily);
-    const current=frames.filter(frame=>frame.state==='CURRENT'&&frame.covered>0&&frame.tone);
-    const short=frames.slice(0,2).map(frame=>frame.state==='CURRENT'&&frame.covered>0
-      ?breadthDirection({up:frame.up*frame.tracked/frame.covered,down:frame.down*frame.tracked/frame.covered}):null);
-    const limited=daily.partial||current.length<frames.length||current.some(frame=>frame.covered<frame.tracked);
-    const suffix=limited?' Coverage is limited.':'';
-    if(direction==='negative'&&short.every(value=>value==='positive'))return ['mixed','Recovery attempt','Short-term sampled crypto participation is improving against bearish 24-hour breadth.'+suffix];
-    if(direction==='positive'&&short.every(value=>value==='negative'))return ['mixed','Bullish market – short-term pullback','Short-term sampled crypto participation is weaker than 24-hour breadth.'+suffix];
-    if(direction==='positive')return ['positive','Bullish market','More crypto perpetuals are advancing than declining over 24 hours.'+suffix];
-    if(direction==='negative')return ['negative','Bearish market','More crypto perpetuals are declining than advancing over 24 hours.'+suffix];
-    return ['mixed','Mixed market','24-hour crypto advances and declines are near balance.'+suffix];
   }
   function participationDivergence(daily,frames){
     if(daily?.state!=='CURRENT'||daily.partial||frames.some(frame=>!frame.tone||frame.covered!==frame.tracked))return null;
@@ -308,9 +317,7 @@
       total.title='Source · '+date(daily.source);
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
-    const [tone,title,note]=intraday.sampled
-      ? sampledCondition(daily,frames)
-      : breadthCondition(daily,frames,assets||[]);
+    const [tone,title,note]=breadthCondition(daily,frames,assets||[]);
     const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
     $('home-pulse-condition-title').textContent=title;
@@ -418,7 +425,8 @@
   }
   function render(detail){
     const data=detail?.data,valid=data?.version==='live-read-api-v1'&&data.mode==='bybit_live';
-    const overview=valid?data.overview||{}:{},retained=detail?.diagnostics?.display==='RETAINED',now=detail?.diagnostics?.estimated_server_time_ms??Date.now();
+    const now=detail?.diagnostics?.estimated_server_time_ms??Date.now();
+    const overview=retainBreadth(valid?data.overview||{}:{},now),retained=detail?.diagnostics?.display==='RETAINED';
     const rows=[];
     const add=(label,value,note,state,source)=>rows.push({label,value,note:state==='STALE'?'STALE · '+note:note,state,source});
     for(const symbol of ['BTC','ETH']){

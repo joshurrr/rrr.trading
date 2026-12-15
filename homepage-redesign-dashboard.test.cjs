@@ -29,6 +29,7 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
  if(stale){data.overview.breadth.expires_at=new Date(Date.now()-1).toISOString();}
  if(sampledNull){data.overview.sampled_breadth=null;data.overview.crypto_breadth={...observed,tracked:4,frames:Object.fromEntries(['5m','15m','1h','4h'].map(tf=>[tf,{up_pct:50,down_pct:25,covered:3}]))};}
  if(sampled)data.overview.sampled_breadth={...observed,expires_at:staleSampled?new Date(Date.now()-1).toISOString():expires,version:'bybit-market-breadth-v2',frames:{
+   '24h':{tracked:4,valid:4,bullish:3,bearish:1,neutral:0,status:'AVAILABLE'},
    '5m':{tracked:4,valid:2,bullish:1,bearish:0,neutral:1,baseline_at:at,status:'PARTIAL'},
    '15m':{tracked:4,valid:0,bullish:0,bearish:0,neutral:0,status:'WARMING_UP',...(staleSampled?{last_valid:{tracked:4,valid:3,bullish:2,bearish:1,neutral:0,status:'PARTIAL',source_at:at,observed_at:at,expires_at:new Date(Date.now()-1).toISOString(),baseline_at:at}}:{})},
    '1h':{tracked:4,valid:2,bullish:1,bearish:1,neutral:0,baseline_at:at,status:'PARTIAL'},
@@ -84,18 +85,34 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
    const emit=()=>window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data}});
    const title=()=>nodes.get('home-pulse-condition-title').textContent;
    const tone=()=>nodes.get('home-pulse-condition').dataset.tone;
-   assert.equal(title(),'Bullish market');assert.equal(tone(),'positive');
+   assert.equal(title(),'BULLISH MARKET - INTRADAY EVIDENCE INCOMPLETE');assert.equal(tone(),'mixed');
    Object.assign(data.overview.breadth.values,{rising_24h_pct:20,falling_24h_pct:80});emit();
-   assert.equal(title(),'Bearish market');assert.equal(tone(),'negative');
-   for(const tf of ['5m','15m'])Object.assign(data.overview.sampled_breadth.frames[tf],{valid:4,bullish:3,bearish:1,neutral:0});
-   emit();assert.equal(title(),'Recovery attempt');assert.equal(tone(),'mixed');
+   assert.equal(title(),'BEARISH MARKET - INTRADAY EVIDENCE INCOMPLETE');assert.equal(tone(),'mixed');
+   const sample=data.overview.sampled_breadth;
+   sample.display_momentum={};
+   for(const tf of ['5m','15m','1h','4h']){
+     Object.assign(sample.frames[tf],{valid:4,bullish:1,bearish:3,neutral:0});
+     sample.display_momentum[tf]={paired:4,median_pct:-2,delta_pp:-1,improving_pct:0,deteriorating_pct:75};
+   }
+   data.market_prices.BTCUSDT.change_24h_pct=-2;
+   data.market_prices.BTCUSDT.source_at=new Date().toISOString();
+   data.market_prices.BTCUSDT.observed_at=data.market_prices.BTCUSDT.source_at;
+   emit();assert.equal(title(),'STRONG BEARISH MOMENTUM');assert.equal(tone(),'negative');
+   for(const tf of ['5m','15m'])Object.assign(sample.frames[tf],{bullish:3,bearish:1});
+   for(const tf of ['5m','15m'])Object.assign(sample.display_momentum[tf],{median_pct:2,delta_pp:1,improving_pct:75,deteriorating_pct:0});
+   emit();assert.equal(title(),'BEARISH MARKET - MIXED MOMENTUM');assert.equal(tone(),'mixed');
+   Object.assign(sample.frames['1h'],{bullish:3,bearish:1});
+   Object.assign(sample.display_momentum['1h'],{median_pct:2,delta_pp:1,improving_pct:75,deteriorating_pct:0});
+   emit();assert.equal(title(),'POTENTIAL BULLISH REVERSAL');assert.equal(tone(),'mixed');
    Object.assign(data.overview.breadth.values,{rising_24h_pct:50,falling_24h_pct:50});emit();
-   assert.equal(title(),'Mixed market');assert.equal(tone(),'mixed');
+   assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION');assert.equal(tone(),'mixed');
    data.overview.stock_breadth={...observed,version:'bybit-stock-breadth-v1',universe:'bybit_listed_equity_perpetual_subset',status:'PARTIAL',frames:{'24h':{eligible:10,covered:8,advancing:1,declining:7,unchanged:0}}};
    emit();nodes.get('home-breadth-stock').click();assert.equal(title(),'Bearish stock perpetuals');assert.equal(tone(),'negative');
    data.overview.stock_breadth.status='STALE';emit();assert.equal(title(),'Stock breadth stale');assert.equal(tone(),'neutral');
-   delete data.overview.stock_breadth;emit();assert.equal(title(),'BYBIT-LISTED EQUITY SUBSET');assert.equal(tone(),'neutral');
-   nodes.get('home-breadth-crypto').click();assert.equal(title(),'Mixed market');
+   delete data.overview.stock_breadth;emit();assert.equal(title(),'Stock breadth stale');assert.equal(tone(),'neutral');
+   nodes.get('home-breadth-crypto').click();assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION');
+   delete data.overview.sampled_breadth;delete data.overview.breadth;emit();
+   assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION','failed refresh retains original snapshot');
  }
   if(data.market_prices&&!failure){
     const emit=()=>window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data}}),btc=data.market_prices.BTCUSDT,eth=data.market_prices.ETHUSDT;
