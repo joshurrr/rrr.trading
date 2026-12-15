@@ -26,6 +26,14 @@
     }
     return result;
   }
+  function withCatalogue(instruments,assets){
+    const result={...instruments};
+    for(const row of assets||[]){
+      if(validId(row)&&/^[A-Z0-9]{1,30}$/.test(row.base_asset||'')&&!Object.hasOwn(result,row.instrument_id))
+        result[row.instrument_id]=[row.base_asset,null,null,null];
+    }
+    return result;
+  }
   function registerCatalogue(response){
     if(response?.version!=='asset-catalogue-read-v1'||response.mode!=='bybit_live'||response.read_only!==true||
       !['AVAILABLE','PARTIAL','STALE'].includes(response.status)||!Array.isArray(response.assets)||
@@ -64,11 +72,11 @@
     return catalogueRequest;
   }
   function loadNames(){
-    if(!namesRequest)namesRequest=json('/data/bybit-display-names.json?v=20261215').then(d=>{
+    if(!namesRequest)namesRequest=json('/data/bybit-display-names.json?v=20261215.2').then(d=>{
       if(d.version!==1||!d.instruments||typeof d.instruments!=='object')throw Error('Invalid name cache');
       index=d.instruments;seedAt=Date.parse(d.generated_at)||0;
       try{const cached=JSON.parse(localStorage.getItem(CACHE));if(cached?.version===1&&cached.instruments&&
-        Number.isFinite(cached.at)&&Date.now()-cached.at>=0&&Date.now()-cached.at<DAY)index=cached.instruments;}catch{}
+        Number.isFinite(cached.at)&&cached.at>=seedAt&&Date.now()-cached.at>=0&&Date.now()-cached.at<DAY)index=cached.instruments;}catch{}
       notify();return index;
     }).catch(()=>index);
     return namesRequest;
@@ -77,7 +85,9 @@
     if(!refreshRequest){attemptAt=Date.now();refreshRequest=Promise.all([json(GEO+'derivatives/exchanges/bybit?include_tickers=unexpired'),json(GEO+'coins/list')])
       .then(([d,c])=>{
         if(!Array.isArray(d.tickers)||!Array.isArray(c))throw Error('Invalid provider metadata');
-        const instruments=buildIndex(d.tickers,c);
+        const mapped=buildIndex(d.tickers,c);
+        if(!Object.values(mapped).some(v=>clean(v[3])))throw Error('Empty provider names');
+        const instruments=withCatalogue(mapped,catalogue.values());
         if(!Object.keys(instruments).length)throw Error('Empty provider metadata');
         index=instruments;refreshedAt=Date.now();try{localStorage.setItem(CACHE,JSON.stringify({version:1,at:Date.now(),instruments}));}catch{}
         notify();
@@ -90,10 +100,10 @@
       const missing=[...catalogue.values()].some(r=>!Object.hasOwn(index,r.instrument_id));
       let recent=Date.now()-refreshedAt<DAY;try{const c=JSON.parse(localStorage.getItem(CACHE));recent=recent||(c?.version===1&&Date.now()-c.at>=0&&Date.now()-c.at<DAY);}catch{}
       if(refreshRequest)return refreshRequest;
-      if((missing||Date.now()-seedAt>DAY)&&!recent&&Date.now()-attemptAt>900000)return refreshNames();
+      if((missing||(!recent&&Date.now()-seedAt>DAY))&&Date.now()-attemptAt>900000)return refreshNames();
     });
   }
-  const api=Object.freeze({bybit,resolve,buildIndex,registerCatalogue,loadCatalogue,loadNames,ensure});
+  const api=Object.freeze({bybit,resolve,buildIndex,withCatalogue,registerCatalogue,loadCatalogue,loadNames,ensure});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof document!=='undefined'){scope.AssetDisplayName=api;if(document.currentScript?.dataset.lazy!=='true')ensure();}
 })(typeof window==='undefined'?globalThis:window);
