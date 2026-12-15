@@ -207,11 +207,13 @@
 
 #home #v4-overview .home-market-strip #home-market-pulse {
   margin-top: 14px;
-  border: 1px solid #24cfe8;
+  font-variant-numeric: tabular-nums;
+}
+#home #v4-overview .home-market-strip .home-breadth-panel {
+  border: 1px solid #33ddf4;
   border-radius: 12px;
   background: linear-gradient(135deg,#0a202c,#07141f 65%);
   box-shadow: 0 0 15px #00d5ff1c;
-  font-variant-numeric: tabular-nums;
 }
 #home #v4-overview .home-market-strip :is(.home-pulse-header,.home-pulse-body) {
   display: grid;
@@ -459,9 +461,9 @@
 /* Keep the breadth readings legible at normal desktop zoom. */
 #home #v4-overview #home-market-pulse .home-breadth-switch {
   display: flex;
-  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 8px;
-  padding: 12px 14px 0;
+  padding-inline-start: 14px;
 }
 #home #v4-overview #home-market-pulse .home-breadth-switch button {
   border: 1px solid #317088;
@@ -474,9 +476,21 @@
   cursor: pointer;
 }
 #home #v4-overview #home-market-pulse .home-breadth-switch button[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
   border-color: #33ddf4;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
   background: #103846;
   color: #fff;
+}
+#home #v4-overview #home-market-pulse .home-breadth-switch button[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  inset: auto -1px -2px;
+  height: 3px;
+  background: #103846;
+  pointer-events: none;
 }
 #home #v4-overview #home-market-pulse .home-breadth-switch button:focus-visible {
   outline: 2px solid #fff;
