@@ -26,6 +26,27 @@ test('crypto and stock breadth stay independent at desktop and mobile widths',as
  });
  const crypto=page.getByRole('button',{name:'Crypto Breadth'}),stock=page.getByRole('button',{name:'Stock Breadth'});
  const panel=page.locator('.home-breadth-panel');
+ async function checkHeaderLayout(columns){
+   const layout=await page.locator('.home-pulse-header').evaluate(header=>{
+     const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
+     return {columns:getComputedStyle(header).gridTemplateColumns.split(' ').length,
+       children:[...header.children].map(rect),overflow:header.scrollWidth>header.clientWidth};
+   });
+   expect(layout.columns).toBe(columns);
+   expect(layout.overflow).toBe(false);
+   const [brand,daily,condition]=layout.children;
+   if(columns===3){
+     expect(brand.right).toBeLessThan(daily.left);
+     expect(daily.right).toBeLessThan(condition.left);
+     expect(Math.max(brand.top,daily.top,condition.top)).toBeLessThan(Math.min(brand.bottom,daily.bottom,condition.bottom));
+   }else if(columns===2){
+     expect(brand.right).toBeLessThan(daily.left);
+     expect(condition.top).toBeGreaterThanOrEqual(Math.max(brand.bottom,daily.bottom));
+   }else{
+     expect(daily.top).toBeGreaterThan(brand.bottom);
+     expect(condition.top).toBeGreaterThan(daily.bottom);
+   }
+ }
  async function checkBorder(active,inactive,screenshot){
    await expect(active).toHaveAttribute('aria-pressed','true');
    await expect(inactive).toHaveAttribute('aria-pressed','false');
@@ -41,20 +62,24 @@ test('crypto and stock breadth stay independent at desktop and mobile widths',as
  await expect(crypto).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('#home-pulse-daily')).toContainText('75% Bullish');
  await page.setViewportSize({width:1440,height:1000});
+ await checkHeaderLayout(3);
  await checkBorder(crypto,stock,'crypto-desktop.png');
  await stock.click();
  await expect(stock).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('#home-pulse-daily')).toContainText('50% Advancing');
  await expect(page.locator('#home-pulse-coverage')).toContainText('4/5 covered');
  await expect(page.locator('#home-pulse-summary')).toContainText('REGULAR');
+ await checkHeaderLayout(2);
  await checkBorder(stock,crypto,'stock-desktop.png');
  await page.setViewportSize({width:320,height:800});
  expect(await page.locator('#home-market-pulse').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ await checkHeaderLayout(1);
  await checkBorder(stock,crypto,'stock-mobile.png');
  await page.evaluate(()=>window.deliver(null));
  await expect(page.locator('#home-pulse-daily')).toContainText('50% Advancing');
  await expect(page.locator('#home-pulse-source')).toContainText('Bybit stock perpetuals');
  await crypto.click();
  await expect(page.locator('#home-pulse-daily')).toContainText('75% Bullish');
+ await checkHeaderLayout(1);
  await checkBorder(crypto,stock,'crypto-mobile.png');
 });

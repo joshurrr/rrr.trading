@@ -496,10 +496,17 @@
   outline: 2px solid #fff;
   outline-offset: 3px;
 }
-#home #v4-overview .home-market-strip .home-pulse-header {
+#home #v4-overview .home-market-strip :where(#home-market-pulse[data-view="stock"]) .home-pulse-header {
   grid-template-columns: minmax(0,1fr) minmax(0,1fr);
 }
-#home #v4-overview .home-market-strip .home-pulse-condition { grid-column: 1 / -1; }
+#home #v4-overview .home-market-strip :where(#home-market-pulse[data-view="stock"]) .home-pulse-condition { grid-column: 1 / -1; }
+#home #v4-overview .home-market-strip #home-market-pulse:not([data-view="stock"]) #home-pulse-title {
+  white-space: normal;
+}
+#home #v4-overview .home-market-strip #home-market-pulse:not([data-view="stock"]) :is(.home-pulse-brand,.home-pulse-condition) > div {
+  min-width: 0;
+}
+
 #home #v4-overview .home-market-strip .home-pulse-body {
   grid-template-columns: minmax(0,1fr);
 }
