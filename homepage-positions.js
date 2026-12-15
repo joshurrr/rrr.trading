@@ -19,10 +19,6 @@
   const date=(value,timeStyle='short')=>stamp(value)===null?'unavailable':new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Brisbane',dateStyle:'medium',timeStyle}).format(new Date(value))+' AEST';
   const availability=source=>['AVAILABLE','STALE','PARTIAL','UNAVAILABLE'].includes(source?.availability)?source.availability:'UNAVAILABLE';
   const text=value=>typeof value==='string' && value.trim()?value.slice(0,80):'Unknown';
-  // Names already verified against the Bybit linear contract catalogue in asset-analysis.js.
-  const verifiedAssetNames={AKEUSDT:'Akedo',JCTUSDT:'Janction',BTCUSDT:'Bitcoin',ETHUSDT:'Ethereum',
-    SOLUSDT:'Solana',XRPUSDT:'XRP',ADAUSDT:'Cardano',DOGEUSDT:'Dogecoin',LINKUSDT:'Chainlink',UAIUSDT:'UnifAI Network',
-    ZECUSDT:'Zcash',EVAUSDT:'EVA',HYPEUSDT:'Hyperliquid'};
   const tone=(node,value)=>{const n=number(value);node.dataset.pnl=n===null?'unknown':n>0?'profit':n<0?'loss':'flat';};
   const signedMoney=value=>number(value)===null?'Unavailable':(number(value)>0?'+':'')+money(value);
   const age=value=>{
@@ -260,14 +256,14 @@
       if(base && window.AssetLogo){const asset=window.AssetLogo.create(base,'home-position-image','home-position-monogram',36);logo.append(asset.image,asset.fallback);}
       else logo.append(el('span','?','home-position-monogram'));
       const identity=el('div',undefined,'home-position-name');
-      const suppliedName=[p.asset_name,p.identity?.name,p.identity?.asset_name].find(name=>typeof name==='string'&&name.trim()&&
-        ![symbol,symbol.replace(/USDT$/,'')].includes(name.trim().toUpperCase()));
-      const assetName=suppliedName||verifiedAssetNames[symbol]||symbol;
+      const exchange=p.identity?.exchange||p.exchange||(live?'bybit':null);
+      const assetName=window.AssetDisplayName?.resolve({exchange,instrument_type:p.identity?.instrument_type||'linear_perpetual',instrument_id:symbol,base_asset:base,
+        ...(p.identity?.asset_class?{asset_class:p.identity.asset_class}:{}),name:p.asset_name||p.identity?.name||p.identity?.asset_name})||base||symbol;
       const heading=el('h3',assetName.toUpperCase());heading.dataset.assetAnalysisSymbol=symbol;
       const typeLabels={BYBIT_LIVE:'BYBIT LIVE',STANDALONE_PAPER:'STANDALONE PAPER',PAIRED_PAPER:'PAIRED PAPER · BYBIT LINK',MANUAL_BYBIT_MIRROR:'BYBIT LIVE · PAPER MIRROR'};
       identity.append(heading);
       if(p.position_type==='BYBIT_LIVE'){
-        const instrument=el('small',undefined,'home-position-instrument');instrument.textContent=symbol.toUpperCase()+' · ';
+        const instrument=el('small',undefined,'home-position-instrument');instrument.textContent=p.symbol+' · ';
         const liveLabel=el('small','BYBIT LIVE','home-position-type');
         const labelRow=el('div',undefined,'home-position-label-row');labelRow.append(instrument,liveLabel);identity.append(labelRow);
       }else identity.append(el('small',typeLabels[p.position_type]||'POSITION SOURCE UNKNOWN','home-position-type'));
@@ -370,5 +366,8 @@
       $('home-position-time').textContent=label;
     }
   }
+  window.addEventListener('rrr-asset-display-names-updated',()=>{
+    if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
+  });
   window.HomeDemoPositions=Object.freeze({render:renderView});
 })();

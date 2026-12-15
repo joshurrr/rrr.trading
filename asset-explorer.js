@@ -26,7 +26,7 @@
         && ['price','change_24h_pct','volume_24h','turnover_24h_usdt'].every(k => a[k] == null || number(a[k]) !== null))
       && new Set(c.assets.map(a => a.instrument_id)).size === c.assets.length;
   }
-  function assetName(row) { return window.AssetAnalysis?.assetName?.(row.instrument_id) || row.name || 'Name unavailable'; }
+  function assetName(row) { return window.AssetDisplayName?.resolve(row) || row.base_asset; }
   function sortValue(row, key) {
     if (key === 'name') { const name=assetName(row); return name==='Name unavailable'?null:name.toLocaleLowerCase(); }
     if (key === 'price') return number(row.price);
@@ -85,9 +85,7 @@
     busy=true; $('refresh').disabled=true; $('results').setAttribute('aria-busy','true');
     if (!snapshot) $('count').textContent='Loading supported asset catalogue…';
     try {
-      const response=await fetch(API+'/v4/asset-catalogue'+(force?'?refresh=true':''),{cache:'no-store',signal:AbortSignal.timeout(25000)});
-      if(!response.ok)throw Error('Catalogue unavailable');
-      const next=await response.json(); if(!validCatalogue(next))throw Error('Catalogue invalid');
+      const next=await window.AssetDisplayName.loadCatalogue(force); if(!validCatalogue(next))throw Error('Catalogue invalid');
       snapshot=next; rows=next.assets;
     } catch {
       if(snapshot) snapshot={...snapshot,status:'STALE'};
@@ -97,6 +95,7 @@
       if(snapshot)render(); else $('count').textContent='Asset count unavailable';
     }
   }
+  window.addEventListener('rrr-asset-display-names-updated',()=>{if(snapshot)render();});
   for(const id of ['search','class','eligibility','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=50;render();});
   $('clear').addEventListener('click',()=>{$('search').value='';$('class').value='all';$('eligibility').value='all';$('sort').value='turnover';limit=50;render();$('search').focus();});
   $('refresh').addEventListener('click',()=>refresh(true));

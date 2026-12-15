@@ -13,7 +13,9 @@
   const closeReasons=Object.freeze({PROTECTIVE_STOP:'Protective Stop',STOP_LOSS:'Stop Loss',TRAILING_STOP:'Trailing Stop',TAKE_PROFIT:'Take Profit',SOL_EXIT:'AI Exit',RISK_EXIT:'Risk Exit',MANUAL_EXIT:'Manual Exit'});
   const closeReason=value=>typeof value==='string'?closeReasons[value.trim().toUpperCase()]||'Not recorded':'Not recorded';
   const unavailable=message=>{body.replaceChildren();const row=document.createElement('tr'),td=cell(row,message);td.colSpan=11;state.textContent=message;body.append(row);};
+  let lastEvent;
   function render(event){
+    lastEvent=event;
     const data=event.detail||{};
     const summary=document.getElementById('home-closed-summary');
     summary.textContent='Trades Closed: '+(data.count===null?'Unavailable':data.count)+' | Net P/L: '+window.HomePerformance.money(data.net);
@@ -25,7 +27,10 @@
     if(!data.trades.length){unavailable(data.complete&&data.availability!=='STALE'?'No trades closed in the last 24 hours.':status);return;}
     for(const trade of data.trades){
       const row=document.createElement('tr'),closed=stamp(trade.closed_at),entered=stamp(trade.entered_at);
-      cell(row,trade.symbol).dataset.assetAnalysisSymbol=trade.symbol;cell(row,trade.side);
+      const name=window.AssetDisplayName?.resolve({exchange:trade.exchange||(data.live?'bybit':null),instrument_type:trade.instrument_type||'linear_perpetual',instrument_id:trade.symbol,base_asset:trade.symbol.replace(/USDT$/,'')})||trade.symbol.replace(/USDT$/,'');
+      const asset=cell(row,name.toUpperCase());asset.append(document.createElement('br'));
+      const instrument=document.createElement('small');instrument.textContent=trade.symbol;asset.append(instrument);
+      asset.dataset.assetAnalysisSymbol=trade.symbol;cell(row,trade.side);
       cell(row,number(trade.entry_price).toLocaleString('en-AU',{maximumSignificantDigits:10}));
       cell(row,number(trade.exit_price).toLocaleString('en-AU',{maximumSignificantDigits:10}));
       cell(row,date(entered));
@@ -36,4 +41,5 @@
     }
   }
   window.addEventListener('rrr-v4-completed-trade-activity',render);
+  window.addEventListener('rrr-asset-display-names-updated',()=>{if(lastEvent)render(lastEvent);});
 })();

@@ -46,8 +46,23 @@
     evidence.append(node('summary', 'Selection evidence'), node('p', '', 'universe-reason universe-analysis-reason'), node('small', '', 'universe-confidence'), node('p', '', 'universe-entry-state'));
     card.append(button, evidence); return card;
   }
+  function paintIdentity(card,asset) {
+    const symbol=card.dataset.symbol;
+    const exchange=asset?.exchange, type=asset?.market_type||asset?.instrument_type;
+    const instrument=asset?.exchange_symbol||asset?.instrument_id;
+    const id=exchange==='bybit'&&type==='linear_perpetual'&&instrument===symbol+'USDT'
+      ? {exchange,instrument_type:type,instrument_id:instrument,asset_class:asset.asset_class,name:asset.name} : null;
+    const name=id&&window.AssetDisplayName?window.AssetDisplayName.resolve(id).toUpperCase():symbol;
+    const compact=card.querySelector('.candidate-compact-mode')||card.dataset.cardLayout==='compact';
+    const target=compact?card.querySelector('.candidate-compact-symbol'):card.querySelector('.universe-symbol > span');
+    if(!target)return;
+    target.textContent=name;
+    if(id){const sub=node('small',instrument);sub.style.display='block';sub.style.fontSize='.7em';target.append(sub);}
+    if(compact)target.style.fontSize=name.length<=7?'20px':name.length<=10?'17px':name.length<=15?'14px':'12px';
+  }
   function update(card, asset, { allowed = true, current = true, rank = asset?.rank, rankLabel, reason, entryState, evidenceLabel = 'Selection evidence', assessment, compact = false, priceLabel = '—', changeLabel = '—', changeTone = '', activePosition = false } = {}) {
     card.candidateAssessment = { symbol: card.dataset.symbol, asset, current, assessment };
+    paintIdentity(card,asset);
     card.classList.toggle('candidate-compact-mode', compact);
     const button = card.querySelector('button'), symbol = card.dataset.symbol;
     if (compact) {
@@ -55,8 +70,7 @@
       if (allowed) { button.dataset.intelligenceSymbol = symbol; button.setAttribute('aria-haspopup', 'dialog'); }
       else { delete button.dataset.intelligenceSymbol; button.removeAttribute('aria-haspopup'); }
       button.setAttribute('aria-label', allowed ? `Inspect ${symbol} asset intelligence` : `${symbol} eligibility unavailable`);
-      const ticker = card.querySelector('.candidate-compact-symbol'); ticker.textContent = symbol;
-      ticker.style.fontSize = symbol.length <= 7 ? '20px' : symbol.length <= 10 ? '17px' : symbol.length <= 15 ? '14px' : '12px';
+
       card.querySelector('.candidate-compact-price').textContent = priceLabel;
       const change = card.querySelector('.candidate-compact-change'); change.textContent = changeLabel; change.dataset.tone = changeTone;
       card.querySelector('.candidate-open-position').hidden = !activePosition;
@@ -104,5 +118,6 @@
     for (const card of saved.values()) card.remove();
     for (const child of [...host.children]) if (!child.dataset.symbol) child.remove();
   }
+  window.addEventListener('rrr-asset-display-names-updated',()=>{document.querySelectorAll('.candidate-portrait').forEach(card=>paintIdentity(card,card.candidateAssessment?.asset));});
   window.CandidateCards = { reconcile };
 })();

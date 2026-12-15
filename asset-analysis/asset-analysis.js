@@ -1,11 +1,11 @@
 "use strict";
 // Read-only saved Bybit Live evidence. No collection or AI requests.
 (() => {
-  const verifiedNames = {
-    AKEUSDT:['Akedo','akedo'], JCTUSDT:['Janction','janction'], BTCUSDT:['Bitcoin','bitcoin'],
-    ETHUSDT:['Ethereum','ethereum'], SOLUSDT:['Solana','solana'], XRPUSDT:['XRP','xrp'],
-    ADAUSDT:['Cardano','cardano'], DOGEUSDT:['Dogecoin','dogecoin'],
-    LINKUSDT:['Chainlink','chainlink'], UAIUSDT:['UnifAI Network','unifai-network'], ZECUSDT:['Zcash','zcash']
+  const logoSlugs = {
+    AKEUSDT:'akedo', JCTUSDT:'janction', BTCUSDT:'bitcoin',
+    ETHUSDT:'ethereum', SOLUSDT:'solana', XRPUSDT:'xrp',
+    ADAUSDT:'cardano', DOGEUSDT:'dogecoin',
+    LINKUSDT:'chainlink', UAIUSDT:'unifai-network', ZECUSDT:'zcash'
   };
   let cachedEvidence=null, pendingEvidence=null, cachedAt=0, evidenceAt=-Infinity;
   const savedAssessments=new Map();
@@ -49,7 +49,7 @@
   let chartObserver;
   const node = (tag, text, cls) => { const el=document.createElement(tag); if(text!==undefined) el.textContent=String(window.AITerminology?.present(text)??text); if(cls) el.className=cls; return el; };
   // CoinGecko artwork matched to the underlying Bybit linear contracts.
-  const identities = verifiedNames;
+  const identities = logoSlugs;
   function paintLogo(container,symbol,identity) {
     const asset=identity?.exchange==='bybit' && identity.instrument_type==='linear_perpetual'
       ? identities[identity.instrument_id] : undefined;
@@ -61,14 +61,15 @@
     image.addEventListener('load',()=>{image.hidden=false;fallback.hidden=true;});
     image.addEventListener('error',()=>{image.hidden=true;fallback.hidden=false;});
     container.append(image);
-    image.src='/assets/analysis-logos/'+asset[1]+'.png';
-    return asset[0];
+    image.src='/assets/analysis-logos/'+asset+'.png';
+
   }
   function paintBanner(symbol,a) {
     if(!banner)return;
-    const name=paintLogo(banner.querySelector('.aa-logo'),symbol,a?.identity);
-    banner.querySelector('.aa-identity-ticker').textContent=symbol;
-    banner.querySelector('.aa-identity-name').textContent=name&&name!==symbol?name:a?.identity?.name||'';
+    paintLogo(banner.querySelector('.aa-logo'),symbol,a?.identity);
+    const id=a?.identity||window.AssetDisplayName?.bybit(symbol.endsWith('USDT')?symbol:symbol+'USDT');
+    banner.querySelector('.aa-identity-ticker').textContent=window.AssetDisplayName?.resolve(id).toUpperCase()||symbol;
+    banner.querySelector('.aa-identity-name').textContent=id?.instrument_id||symbol;
     const meta=banner.querySelector('.aa-identity-meta');
     meta.replaceChildren();
     banner.querySelector('.aa-header-quote')?.remove();
@@ -204,7 +205,9 @@
       const card=node('button',undefined,'aa-card');card.type='button';card.dataset.asset=key(a);card.setAttribute('aria-expanded',String(selected===a));card.setAttribute('aria-controls',panel.id);card.setAttribute('aria-label',historical?`View retained AI activity for ${symbol}`:`View full analysis for ${symbol}`);
       const head=node('span',undefined,'aa-card-heading'),logo=node('span',undefined,'aa-logo');
       paintLogo(logo,symbol,a.identity);
-      head.append(logo,node('strong',symbol,'aa-card-symbol'),node('span',member?'TRADING ASSET':historical?'HISTORICAL':'MEMBERSHIP UNAVAILABLE','aa-direction '+tone(row.side)));
+      const name=node('strong',window.AssetDisplayName?.resolve(a.identity).toUpperCase()||symbol,'aa-card-symbol');
+      const instrument=node('small',a.identity.instrument_id);instrument.style.display='block';name.append(instrument);
+      head.append(logo,name,node('span',member?'TRADING ASSET':historical?'HISTORICAL':'MEMBERSHIP UNAVAILABLE','aa-direction '+tone(row.side)));
       const alignment=node('span',undefined,'aa-alignments');frames.forEach(tf=>{const item=node('span');item.append(node('strong',tf),badge(direction(a.technical?.[tf]||a.market_frames?.[tf])));alignment.append(item);});
       const assessed=object(a.selection_assessment);
       const activity=array(a.positions).length?'OPEN BYBIT LIVE POSITION':historical?'HISTORICAL BYBIT LIVE TRADE':
@@ -754,7 +757,7 @@
     if(!row||row.exchange!=='bybit'||row.instrument_type!=='linear_perpetual'||
       !/^[A-Z0-9]{1,30}USDT$/.test(row.instrument_id||'')||row.account_eligibility!=='NOT_ASSESSED')return null;
     const identity={exchange:row.exchange,instrument_id:row.instrument_id,instrument_type:row.instrument_type,
-      asset_class:row.asset_class,base_asset:row.base_asset,name:verifiedNames[row.instrument_id]?.[0]||row.name||null};
+      asset_class:row.asset_class,base_asset:row.base_asset,name:row.name||null};
     return {identity,selection:{...identity,symbol:row.instrument_id,side:'UNSELECTED',rank:null,
       observed_at:row.catalogue_observed_at,source:'PUBLIC_SUPPORTED_ASSET_CATALOGUE'},
       trading_universe_member:true,catalogue_only:true,market:{source:'bybit',price:row.price,
@@ -803,9 +806,10 @@
       data=null;$('status').textContent='UNAVAILABLE · Bybit Live evidence could not be verified.';host.replaceChildren(node('p','Refresh to retry. No analysis has been inferred.','aa-note'));$('summary').replaceChildren();$('evidence').replaceChildren(node('p','UNAVAILABLE · request failed or the saved selection contract was not returned.'));$('history-status').textContent='UNAVAILABLE · no retained history could be read.';$('history').replaceChildren();
     } finally {host.setAttribute('aria-busy','false');$('refresh').disabled=false;}
   }
+  window.addEventListener('rrr-asset-display-names-updated',()=>{if(data&&host)renderCards();if(selected)paintBanner(selected.identity.instrument_id.replace(/USDT$/,''),selected);});
   if(host){$('close').addEventListener('click',close);panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});$('refresh').addEventListener('click',load);load();}
   return {showAsset,clear,supportedInstruments};
   }
-  window.AssetAnalysis=Object.freeze({create,assetName:symbol=>verifiedNames[String(symbol||'').toUpperCase()]?.[0]||null});
+  window.AssetAnalysis=Object.freeze({create});
   if(document.body.dataset.page==='asset-analysis')create(document);
 })();

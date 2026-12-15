@@ -22,7 +22,7 @@
   const tabs = el('div', undefined, 'ai-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Asset details'); tabs.hidden = true;
   shell.insertBefore(tabs, body);
   const selection = el('section', undefined, 'ai-section ai-selection');
-  let opportunity = null;
+  let opportunity = null, displayAsset = null;
   selection.hidden = true; shell.append(selection);
   function selectionEvidence(trigger) {
     opportunity = trigger?.closest('.candidate-portrait')?.candidateAssessment || window.SiteHeader?.opportunityFor?.(symbol) || null;
@@ -328,7 +328,7 @@
     target.replaceChildren();
     const overall = part('Overall Opportunity');
     const opportunityLine = el('div', undefined, 'ai-opportunity-line');
-    opportunityLine.append(el('strong', scored ? score(a.opportunity_score) : '—', 'ai-opportunity-score'), el('span', `${data.asset.name || symbol} · ${symbol}\nUniverse opportunity score / 100`, 'ai-note'));
+    opportunityLine.append(el('strong', scored ? score(a.opportunity_score) : '—', 'ai-opportunity-score'), el('span', `${displayName(data.asset)} · ${symbol}\nUniverse opportunity score / 100`, 'ai-note'));
     overall.append(opportunityLine, metrics([
       ['Classification', a && ['positive','mixed','negative','neutral'].includes(a.trend) ? label(a.trend) + (fresh ? '' : ' · saved') : 'Unavailable'],
       ['Evidence confidence', percent(a?.data_confidence)],
@@ -445,9 +445,26 @@
     refresh(); clearInterval(briefTimer); briefTimer = setInterval(refresh, 1000);
     panels[1].append(el('h3', 'Trades'), el('p', 'Loading current-run trade reporting…', 'ai-note'));
   }
+  function displayIdentity(asset) {
+    if(asset?.exchange!=='bybit'||asset?.market_type!=='linear_perpetual'||!/^[A-Z0-9]{1,30}(USDT)?$/.test(asset.symbol||''))return null;
+    const instrument=asset.symbol.endsWith('USDT')?asset.symbol:asset.symbol+'USDT';
+    return {exchange:'bybit',instrument_type:'linear_perpetual',instrument_id:instrument,
+      asset_class:asset.asset_class,name:asset.name};
+  }
+  function displayName(asset) {
+    const id=displayIdentity(asset);
+    return id&&window.AssetDisplayName?window.AssetDisplayName.resolve(id):asset?.name||symbol;
+  }
+  function paintDisplayTitle() {
+    const id=displayIdentity(displayAsset);
+    if(!id){title.textContent=displayAsset?.name?symbol+' — '+displayAsset.name:symbol;return;}
+    const instrument=el('small',id.instrument_id);instrument.style.display='block';
+    title.replaceChildren(document.createTextNode(displayName(displayAsset).toUpperCase()),instrument);
+  }
+  window.addEventListener('rrr-asset-display-names-updated',()=>{if(dialog.open&&displayAsset)paintDisplayTitle();});
   function renderDetail(data) {
     if (data?.asset?.symbol !== symbol) throw Error('Invalid identity');
-    title.textContent = `${symbol}${data.asset.name ? ' — ' + data.asset.name : ''}`;
+    displayAsset=data.asset;paintDisplayTitle();
     advanced = null; body.replaceChildren(); body.append(el('p', `${label(data.asset.exchange)} · ${label(data.asset.market_type)} · API ${value(data.api_version)}`, 'ai-note'));
     const price = el('p', 'Current price: loading…', 'ai-note'); price.id = 'ai-price'; body.append(price);
     paperContext = data.execution?.health?.mode === 'PAPER' && typeof data.execution?.health?.run_id === 'string';
@@ -606,6 +623,7 @@
     controller.signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
   }
   async function open(raw, trigger = document.activeElement) {
+    displayAsset=null;window.AssetDisplayName?.ensure();
     const next = String(raw || '').toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(next)) return;
     // The persistent radio shell owns the full viewport; its iframe can be very short on phones.
     // Reuse its dialog and keep the actual originating card for selection evidence/focus return.

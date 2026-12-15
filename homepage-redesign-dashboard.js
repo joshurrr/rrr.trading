@@ -432,6 +432,12 @@
         renderSparkline(card.children[4],row);
       }
       [row.label,row.value,row.note].forEach((text,j)=>card.children[j].textContent=text);
+      if(i<2&&window.AssetDisplayName){
+        const id=window.AssetDisplayName.bybit(row.label+'USDT');
+        card.children[0].textContent=window.AssetDisplayName.resolve(id).toUpperCase();
+        const instrument=node('small',id.instrument_id);instrument.style.display='block';card.children[0].append(instrument);
+        card.setAttribute('aria-label',card.children[0].textContent+' price and asset analysis');
+      }
     });
     const nasdaqCard=cardNodes[2],nqRow=rows[2].nasdaq;
     nasdaqCard.dataset.nasdaqMode='perpetual';
@@ -455,6 +461,8 @@
     const element=headerDocument.querySelector(`[data-site-header] ${selector}`);
     if(element)element.style.display='none';
   }
-  window.addEventListener('rrr-v4-home-position-snapshot',event=>render(event.detail));
+  let lastDetail=null;
+  window.addEventListener('rrr-v4-home-position-snapshot',event=>{lastDetail=event.detail;render(lastDetail);});
+  window.addEventListener('rrr-asset-display-names-updated',()=>{signature='';render(lastDetail);});
   render(null);
 })();
