@@ -72,6 +72,7 @@
   const timestampNode=$('home-market-updated');
   const timeframes=[['5m','5 Min'],['15m','15 Min'],['1h','1 Hour'],['4h','4 Hour']];
   let signature='';
+  let breadthView='crypto';
   const prices=new Map(); // Last validated quote per full instrument identity, page memory only.
   const quoteIdentity=(item,symbol)=>{
     const supplied=item?.identity||item||{};
@@ -255,7 +256,8 @@
     }
     if(frame.sampled){
       card.title='Bybit ticker samples · '+date(frame.baseline)+' to '+date(source);
-      card.append(bar,node('small',(state==='STALE'?'Stale · ':'')+covered+'/'+tracked+' covered'));
+      card.append(bar,node('small',(state==='STALE'?'Stale · ':'')+covered+'/'+tracked+' covered'),
+        node('small',fmt(up)+'% advancing · '+fmt(down)+'% declining'));
       return card;
     }
     card.title='Covered / tracked Bybit research pool · '+covered+'/'+tracked+' · Closed '+date(source);
@@ -272,6 +274,8 @@
     return card;
   }
   function renderPulse(daily,frames,assets){
+    const heading=$('home-pulse-daily-title');
+    if(heading)heading.textContent='24h Crypto Breadth';
     const total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
     const source=$('home-pulse-source'),intraday=frames[0];
     if(source)source.textContent=intraday.state==='UNAVAILABLE'?'Intraday source unavailable':
@@ -353,6 +357,44 @@
       'stroke-linejoin':'round','vector-effect':'non-scaling-stroke'},svg);
     target.replaceChildren(svg);
   }
+  function renderStockPulse(stock,now){
+    const heading=$('home-pulse-daily-title'),total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
+    if(heading)heading.textContent='24h Stock Perpetual Breadth';
+    const source=$('home-pulse-source'),condition=$('home-pulse-condition'),title=$('home-pulse-condition-title');
+    const note=$('home-pulse-condition-note'),frames=$('home-pulse-frames'),summary=$('home-pulse-summary');
+    const frame=stock?.frames?.['24h'];
+    const valid=stock?.version==='bybit-stock-breadth-v1'&&stock.universe==='bybit_listed_equity_perpetual_subset'&&
+      ['AVAILABLE','PARTIAL','STALE'].includes(stock.status)&&frame&&
+      ['eligible','covered','advancing','declining','unchanged'].every(k=>Number.isInteger(frame[k])&&frame[k]>=0)&&
+      frame.covered>0&&frame.covered<=frame.eligible&&frame.advancing+frame.declining+frame.unchanged===frame.covered;
+    const state=valid?viewState({...stock,state:stock.status==='STALE'?'STALE':'CURRENT'},now):'UNAVAILABLE';
+    source.textContent=state==='UNAVAILABLE'?'Bybit stock source unavailable':'Bybit stock perpetuals · '+date(stock.source_at)+' · '+state;
+    total.textContent='Unavailable';coverage.hidden=true;frames.replaceChildren();summary.replaceChildren();
+    condition.dataset.tone='neutral';title.textContent='BYBIT-LISTED EQUITY SUBSET';
+    note.textContent='Rolling 24h perpetual changes. Cash-equity market breadth is unavailable.';
+    if(state==='UNAVAILABLE'){summary.append(node('li','Stock breadth unavailable'));return;}
+    const percent=count=>fmt(100*count/frame.covered)+'%';
+    const up=node('span',percent(frame.advancing)+' Advancing'),down=node('span',percent(frame.declining)+' Declining');
+    up.className='home-breadth-up';down.className='home-breadth-down';
+    total.replaceChildren(up,document.createTextNode(' / '),down);
+    coverage.hidden=false;coverage.textContent=frame.covered+'/'+frame.eligible+' covered · '+percent(frame.unchanged)+' unchanged'+(state==='STALE'?' · STALE':stock.status==='PARTIAL'?' · PARTIAL':'');
+    const card=node('article');card.className='home-pulse-frame';
+    card.append(node('h4','24h · Stock perpetuals'),node('strong',frame.advancing+' advancing · '+frame.declining+' declining · '+frame.unchanged+' unchanged'));
+    const bar=node('div');bar.className='home-pulse-bar';bar.setAttribute('aria-hidden','true');
+    for(const [kind,count] of [['up',frame.advancing],['down',frame.declining],['neutral',frame.unchanged],['missing',frame.eligible-frame.covered]]){
+      const segment=node('span');segment.dataset.kind=kind;segment.style.flexBasis=100*count/frame.eligible+'%';bar.append(segment);
+    }
+    card.append(bar,node('small','Percentages use covered stocks · '+(stock.price_freshness||'UNKNOWN')+' trade-time freshness'));
+    frames.append(card);
+    summary.append(node('li','US session · '+(stock.session?.state||'UNKNOWN')));
+    const sectors=stock.sector_breadth;
+    const sectorRows=['AVAILABLE','PARTIAL'].includes(sectors?.status)?Object.entries(sectors.by_sector||{}):[];
+    summary.append(node('li','Sectors · '+(sectorRows.length?sectorRows.map(([name,row])=>
+      name+' '+row.advancing+' up / '+row.declining+' down ('+row.covered+'/'+row.eligible+')').join(' · '):'Unavailable')));
+    const ma=stock.moving_average;
+    const maCurrent=ma&&['AVAILABLE','PARTIAL'].includes(ma.status)&&stamp(ma.expires_at)!==null&&now<stamp(ma.expires_at);
+    summary.append(node('li',maCurrent?'1h MA'+ma.period+' · '+ma.above+'/'+ma.covered+' above':'Moving-average participation unavailable'));
+  }
   function render(detail){
     const data=detail?.data,valid=data?.version==='live-read-api-v1'&&data.mode==='bybit_live';
     const overview=valid?data.overview||{}:{},retained=detail?.diagnostics?.display==='RETAINED',now=detail?.diagnostics?.estimated_server_time_ms??Date.now();
@@ -399,7 +441,8 @@
     add('Fear & Greed',fearOK?fmt(value,0)+' / 100':'Unavailable',sentiment,fearOK?fs:'UNAVAILABLE',fear?.source_at);
     rows[rows.length-1].note=sentiment;
     const updated=valid&&stamp(data.served_at)!==null?date(data.served_at):'Date and time unavailable';
-    const key=JSON.stringify([rows,updated,retained,currentFear?value:null,daily,intraday]);
+    const stocks=overview.stock_breadth;
+    const key=JSON.stringify([rows,updated,retained,currentFear?value:null,daily,intraday,stocks,breadthView]);
     if(key===signature)return;signature=key;
     if(!cardNodes.length){
       rows.forEach((row,i)=>{const card=node('article');card.className='home-market-card';card.append(node('h3'),node('strong'),node('small'));if(i<2){
@@ -454,7 +497,11 @@
     }
     fearFace.update(currentFear?value:null);
     if(timestampNode)timestampNode.textContent=updated+(retained?' · Refresh failed · Showing last received data':'');
-    if(pulse)renderPulse(daily,intraday,rows.slice(0,2));
+    if(pulse){
+      pulse.dataset.view=breadthView;
+      if(breadthView==='stock')renderStockPulse(stocks,now);
+      else renderPulse(daily,intraday,rows.slice(0,2));
+    }
   }
   const headerDocument=document.documentElement.classList.contains('radio-framed')?window.parent.document:document;
   for(const selector of ['.header-targets','.header-commentary']){
@@ -462,6 +509,15 @@
     if(element)element.style.display='none';
   }
   let lastDetail=null;
+  for(const [id,view] of [['home-breadth-crypto','crypto'],['home-breadth-stock','stock']]){
+    const button=$(id);
+    button?.addEventListener?.('click',()=>{
+      breadthView=view;signature='';
+      for(const [other,selected] of [['home-breadth-crypto','crypto'],['home-breadth-stock','stock']])
+        $(other)?.setAttribute('aria-pressed',String(view===selected));
+      render(lastDetail);
+    });
+  }
   window.addEventListener('rrr-v4-home-position-snapshot',event=>{lastDetail=event.detail;render(lastDetail);});
   window.addEventListener('rrr-asset-display-names-updated',()=>{signature='';render(lastDetail);});
   render(null);
