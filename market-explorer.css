@@ -1,0 +1,20 @@
+.market-tabs,.market-explorer-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.market-tabs{margin:12px 0 20px}
+.market-tabs a{border:1px solid #33556b;border-radius:20px;padding:8px 16px;color:#b9d4e3;text-decoration:none}
+.market-tabs a[aria-current=page]{color:#6deaff;border-color:#25e0ff;background:#12303d}
+.market-tabs a:focus-visible,.market-explorer-controls :focus-visible,.market-explorer-results button:focus-visible{outline:2px solid #6deaff;outline-offset:3px}
+.market-explorer-controls label{display:grid;gap:5px;color:#b9d4e3}
+.market-explorer-controls input,.market-explorer-controls select{background:#0b1722;color:#e3f5ff;border:1px solid #36586b;border-radius:8px;padding:9px}
+.market-explorer-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:14px 0}
+.market-explorer-results article{display:grid;gap:6px;padding:12px;border:1px solid #254355;border-radius:10px;background:#0b1722}
+.market-explorer-results button{color:#7fe7ff;text-align:left;background:transparent;border:0;cursor:pointer;font:inherit}
+#home-market-tools{margin:20px 0;display:grid;gap:16px}
+#home-market-tools>section{padding:18px;border:1px solid #254355;border-radius:12px;background:#0b1520}
+.home-market-tools-placeholder{display:block}
+#home-crypto-positions{padding:16px;border:1px solid #254355;border-radius:12px;background:#0b1520;margin-block:16px}
+#home-crypto-positions h2{color:#6deaff;margin:0 0 8px}
+#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:700px){#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:minmax(0,1fr)}}
+
+.crypto-dashboard-title{max-width:1200px;margin:18px auto 0;color:#6deaff;font-size:1.5rem}

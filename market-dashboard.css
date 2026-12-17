@@ -1,0 +1,68 @@
+.market-dashboard {
+  --accent: var(--market-crypto);
+  padding-block: 24px 48px;
+}
+[data-market="stocks"] .market-dashboard { --accent: var(--market-stocks); }
+[data-market="etfs"] .market-dashboard { --accent: var(--market-etfs); }
+[data-market="forex"] .market-dashboard { --accent: var(--market-forex); }
+[data-market="commodities"] .market-dashboard { --accent: var(--market-commodities); }
+.market-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid var(--accent);
+  padding-bottom: 16px;
+}
+.market-heading h1, .market-panel h2 { color: var(--accent); }
+.market-heading h1, .market-heading p { margin: 0; }
+.market-eyebrow { font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; }
+.market-panels:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.market-panel {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #304052;
+  border-radius: 14px;
+  background: #0d1521e8;
+  overflow-wrap: anywhere;
+}
+.market-panel:first-child, .market-news { grid-column: 1 / -1; }
+.market-panel h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.market-panel a { color: var(--accent); text-decoration: underline; }
+.market-snapshot {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-block: 12px;
+}
+.market-snapshot article { padding: 12px; border: 1px solid #304052; border-radius: 10px; }
+.market-snapshot h3, .market-snapshot p { margin: 3px 0; }
+.market-snapshot small, #market-status, #market-source { color: #a6bdd2; }
+.market-dashboard [data-tone="up"] { color: #50db9d; }
+.market-dashboard [data-tone="down"] { color: #ff647e; }
+.market-dashboard select, .market-dashboard button {
+  max-width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #526779;
+  border-radius: 8px;
+  background: #111d2a;
+  color: #edf3fa;
+  font: inherit;
+}
+.market-dashboard button { cursor: pointer; }
+.market-dashboard :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.market-news select { margin: 8px 0 12px; display: block; width: min(100%, 380px); }
+.market-news .evolving-theme { margin-block: 10px; }
+@media (max-width: 700px) {
+  .market-panels:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .market-panel { padding: 14px; }
+}
+
+[data-market="equities"] .market-dashboard { --accent: var(--market-stocks); }
+[data-market="fx"] .market-dashboard { --accent: var(--market-forex); }

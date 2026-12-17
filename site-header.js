@@ -6,41 +6,23 @@ if (!mount) return;
 const framed = window.frameElement?.id === 'page-content' && !!window.parent.SiteNavigation;
 const showCalendar = !framed && mount.hasAttribute('data-banner-calendar');
 if (framed) document.documentElement.classList.add('radio-framed');
-const modes = [
-  { key: 'home', href: 'https://rrr.trading/', label: 'OVERVIEW', menu: 'HOME', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18.5 5.5"/>' },
-  { key: 'intelligence', href: 'https://rrr.trading/market-conditions/', label: 'NEWS', icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/>' },
-  { key: 'v4-trading', href: 'https://v4.rrr.trading/', label: 'ASSETS', icon: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>' },
-  { key: 'tools', href: 'https://admin.rrr.trading/', label: 'ADMIN', icon: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>' }
-];
-// The shared header is the sole source of primary navigation destinations.
-const analysisLinks = [
-  { href: '/news/', label: 'News &amp; Themes' },
-  { href: '/macro/', label: 'Market Conditions' },
-  { href: '/schedule/', label: 'Economic Calendar' }
-];
-const assetLinks = [
-  { href: '/asset-explorer/', label: 'Asset Explorer' },
-  { href: '/asset-analysis/', label: 'Asset Analysis' }
-];
+const markets = window.MarketContext;
+const icons = {
+  overview: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18.5 5.5"/>',
+  crypto: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+  equities: '<path d="M3 20h18M6 16v-5m6 5V7m6 9V3"/>',
+  etfs: '<rect x="3" y="4" width="8" height="8" rx="1"/><rect x="13" y="12" width="8" height="8" rx="1"/><path d="M15 5h5v5M4 15v5h5"/>',
+  fx: '<path d="M3 8h17l-4-4m5 12H4l4 4"/>',
+  commodities: '<path d="M8 5h8l4 7H4l4-7Zm-4 9h7l2 6H2l2-6Zm11 0h5l2 6h-7l-2-6"/>',
+};
+const modes = markets.markets.filter(m => m.visible);
 mount.innerHTML = `<a class="skip" href="${document.getElementById('overview-main') ? '#overview-main' : '#main'}">Skip to content</a><header class="site-header shell">
-<a class="brand" href="https://rrr.trading/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
+<a class="brand" href="/" aria-label="RRR.Trading home"><span class="brand-mark" aria-hidden="true">RRR<span>↗</span></span><span class="brand-name">RRR.TRADING</span></a>
 <div class="header-tools"><div class="radio" aria-label="Radio RRR live player"><button type="button" id="radio-toggle" aria-label="Play Radio RRR" aria-pressed="false" hidden>▶</button><strong><a href="https://radiorrr.com" target="_blank" rel="noopener noreferrer">RadioRRR.com</a></strong><audio id="radio-audio" controls preload="none"></audio></div><span class="header-note"><i class="dot" aria-hidden="true"></i><span id="radio-status" role="status">Live trading music</span></span></div><div class="header-content"><div class="header-status-block"><div class="header-programme"><p class="header-session-title">Loading Brisbane time…</p></div><p id="header-market-status" role="status"></p>${showCalendar ? '<a id="header-announcement" class="header-announcement" href="/schedule/" aria-live="polite"><span class="header-announcement-title">Economic calendar data unavailable</span><time hidden></time></a>' : ''}</div><div class="header-targets"><span class="header-target-label">TARGET TRADES:</span><div id="header-assets" class="header-assets" aria-label="Shared Top 10 selection"><span class="header-asset-note">Loading saved Top 10…</span></div></div><p class="header-commentary">We find assets and automatically trade them during this program</p></div></header>`;
-mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode => {
-  const link = `<a class="mode-button" href="${mode.href}" data-page="${mode.key}">${mode.key === 'home' ? '<span class="live-dot" aria-hidden="true"></span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${mode.icon}</svg>`}<span>${mode.label}</span></a>`;
-  if (['intelligence','v4-trading'].includes(mode.key)) return `<div class="intelligence-navigation"><button type="button" class="mode-button" data-page="${mode.key}" aria-expanded="false" aria-controls="${mode.key}-shortcuts">${link.slice(link.indexOf('<svg'),link.lastIndexOf('</a>'))} <span aria-hidden="true">▾</span></button><div id="${mode.key}-shortcuts" class="intelligence-shortcuts" hidden>${(mode.key === 'intelligence' ? analysisLinks : assetLinks).map(item => `<a href="https://rrr.trading${item.href}">${item.label}</a>`).join('')}</div></div>`;
-  return link;
-}).join('')}</nav>`);
+mount.insertAdjacentHTML('beforeend', `<nav class="operating-modes" aria-label="Primary navigation">${modes.map(mode =>
+  `<a class="mode-button" href="${markets.href(mode.id)}" data-page="${mode.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[mode.id] || ''}</svg><span>${mode.label}</span></a>`
+).join('')}</nav>`);
 if (framed) { mount.hidden = true; mount.querySelector('#radio-audio').remove(); }
-mount.querySelectorAll('.intelligence-navigation').forEach(nav => {
-  const menu = nav.querySelector('.intelligence-shortcuts');
-  const toggle = nav.querySelector('button');
-  const close = () => { menu.hidden = true; toggle.setAttribute('aria-expanded','false'); };
-  toggle.addEventListener('click', () => { const open = menu.hidden; menu.hidden = !open; toggle.setAttribute('aria-expanded',String(open)); });
-  toggle.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); menu.hidden = false; toggle.setAttribute('aria-expanded','true'); menu.querySelector('a').focus(); } });
-  nav.addEventListener('keydown', event => { if(event.key === 'Escape') { event.preventDefault(); close(); toggle.focus(); } });
-  nav.addEventListener('focusout', event => { if(!nav.contains(event.relatedTarget)) close(); });
-  document.addEventListener('click', event => { if(!nav.contains(event.target) || event.target.closest('.intelligence-shortcuts a')) close(); });
-});
 // One presentation clock and hero selection for every page. Existing universe
 // renderers supply their saved responses; informational pages use the same public feed.
 // Regular cash-equity hours in each exchange's local minutes since midnight.
@@ -204,7 +186,7 @@ const renderSentiment=()=>{};
 window.SiteHeader=Object.freeze({activeSessions,sessionName,renderAssets,renderSentiment,opportunityFor: symbol => { const d=opportunitySnapshot, asset=d?.assets.find(a=>a.symbol===symbol); return asset ? { symbol, asset, current:d.status==='ok', assessment:{generated_at:d.generated_at,valid_until:d.valid_until,universe_version:d.universe_version,membership:'top',poolEligible:asset.approved_for_new_entries} } : null; }});
 window.homepageActiveSessions=activeSessions;
 const pageOwnsUniverse=[...document.scripts].some(s=>/(?:^|\/)(?:trading-universe|trading-universe-bot|asset-explorer)\.js$/.test(new URL(s.src||location.href).pathname));
-if(document.body.id!=='home' && !pageOwnsUniverse && !window.SiteNavigation){
+if(document.body.id!=='home' && document.body.dataset.page!=='market-dashboard' && !document.querySelector('#page-content') && !pageOwnsUniverse && !window.SiteNavigation){
   let busy=false;
   const refresh=async()=>{if(busy)return;busy=true;try{const response=await fetch('https://api.rrr.trading/api/trading-universe',{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error('Unavailable');renderAssets(await response.json());}catch{renderAssets(null);}finally{busy=false;}};
   refresh();setInterval(()=>{if(!document.hidden)refresh();},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
@@ -479,26 +461,40 @@ document.addEventListener('visibilitychange', () => {
 
 }
 const links = [...mount.querySelectorAll('.operating-modes [data-page]')];
-const onHome = location.hostname === 'rrr.trading' && ['/', '/index.html'].includes(location.pathname);
-function activate(key) {
-  const onHome = location.hostname === 'rrr.trading' && ['/', '/index.html'].includes(location.pathname);
+function activate(url = location.href) {
+  const key = markets.fromURL(url)?.id;
+  if (key && key !== 'crypto') mount.dataset.marketView = 'scoped';
+  else delete mount.dataset.marketView;
   links.forEach(link => {
-    if (link.dataset.page === key) link.setAttribute('aria-current', onHome && key !== 'home' ? 'location' : 'page');
+    if (link.dataset.page === key) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
 }
-function currentPage() {
-  const path = location.pathname;
-  const onHome = location.hostname === 'rrr.trading' && ['/', '/index.html'].includes(path);
-  const botPage = window.BotRegistry.bots.some(bot => path === bot.dashboard.replace(/\/$/,'') || path.startsWith(bot.dashboard)) || path === '/demo' || path.startsWith('/demo/') || path.startsWith('/website/demo/');
-  const pageKey = botPage ? 'bots' : (path === '/reports.html' || path.startsWith('/reports/') ? 'reports' : document.body.dataset.page || path.split('/').filter(Boolean)[0]);
-  const adminPage = location.hostname === 'admin.rrr.trading' || ['rrr.trading','v4.rrr.trading'].includes(location.hostname) && path.startsWith('/admin');
-  const intelligence = location.hostname === 'rrr.trading' && ['macro','news','themes','crypto-scanner','market-conditions','research-news','trading-assessment','schedule'].includes(pageKey);
-  const assets = location.hostname === 'rrr.trading' && ['asset-analysis','asset-explorer'].includes(pageKey);
-  activate(onHome ? 'home' : adminPage ? 'tools' : assets ? 'v4-trading' : intelligence ? 'intelligence' : pageKey);
-  mount.querySelectorAll('.intelligence-shortcuts a').forEach(link => { if (link.pathname === path || link.pathname + 'index.html' === path) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); });
+window.SiteMarketNavigation = Object.freeze({ activate });
+activate();
+window.addEventListener('popstate', () => activate());
+const footer = document.querySelector('footer');
+if (footer && !footer.querySelector('[data-legacy-links]')) {
+  const links = document.createElement('nav');
+  links.dataset.legacyLinks = '';
+  links.className = 'legacy-links';
+  links.setAttribute('aria-label', 'Research and tools');
+  for (const [href, label] of [['/news/', 'News'], ['/asset-explorer/', 'Asset Explorer'],
+      ['/asset-analysis/', 'Asset Analysis'], ['/macro/', 'Market Conditions'], ['/schedule/', 'Economic Calendar']]) {
+    const link = document.createElement('a');
+    link.href = href;
+    link.textContent = label;
+    links.append(link);
+  }
+  footer.append(links);
 }
-currentPage();
-window.addEventListener('hashchange', currentPage);
+// The destination enforces its own authentication and authorisation.
+if (footer && !footer.querySelector('[data-admin-link]')) {
+  const link = document.createElement('a');
+  link.dataset.adminLink = '';
+  link.href = 'https://admin.rrr.trading/';
+  link.textContent = 'Admin';
+  (footer.querySelector('.site-footer-bar') || footer).append(link);
+}
 
 })();

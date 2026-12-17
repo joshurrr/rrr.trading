@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d14">
+  <title>Markets | RRR.Trading</title>
+  <script src="/radio-navigation.js?v=20261108.desktop-radio"></script>
+  <link rel="stylesheet" href="/style.css?v=20261024.site-layout">
+  <link rel="stylesheet" href="/site-header.css?v=20261217.f1">
+  <link rel="stylesheet" href="/site-footer.css?v=20261201.rrr-network">
+  <link rel="stylesheet" href="/evolving-intelligence.css?v=20261109.asset-news">
+  <link rel="stylesheet" href="/market-dashboard.css?v=20261217.f1">
+  <script src="/market-context.js?v=20261217.f1" defer></script><script src="/site-header.js?v=20261217.f1" defer></script>
+  <script src="/public-financial-snapshot.js?v=20261211.sol-retention" defer></script>
+  <script src="/asset-analysis/asset-analysis.js?v=20261213.catalogue-modal" defer></script>
+  <script src="/evolving-intelligence.js?v=20261109.asset-news" defer></script>
+  <script src="/market-explorer.js?v=20261217.f1" defer></script>
+  <script src="/homepage-analysis-modal.js?v=20261128.home-asset-navigation" defer></script>
+  <link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261128.home-asset-navigation">
+  <link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news">
+  <script src="/market-dashboard.js?v=20261217.f1b" defer></script>
+<link rel="stylesheet" href="/market-explorer.css?v=20261217.f1">
+</head>
+<body data-page="market-dashboard">
+  <div data-site-header data-banner-calendar></div>
+  <main id="main" class="shell market-dashboard">
+    <nav id="market-tabs" class="market-tabs" aria-label="Market categories"></nav>
+    <header class="market-heading">
+      <div><p class="market-eyebrow">Market dashboard</p><h1 id="market-title">Markets</h1>
+        <p id="market-description">Select an available market.</p></div>
+      <button id="market-refresh" type="button">Refresh observations</button>
+    </header>
+    <p id="market-status" role="status" aria-live="polite">Loading market observations.</p>
+    <div id="market-panels" class="market-panels" hidden>
+      <section class="market-panel">
+        <h2>Market snapshot</h2><p id="market-source"></p>
+        <div id="market-snapshot" class="market-snapshot"></div>
+        <a id="market-explorer" href="/asset-explorer/">Open Asset Explorer</a>
+      </section>
+      <section class="market-panel">
+        <h2>Breadth and momentum</h2><p id="market-breadth">Unavailable</p><p id="market-stock-breadth" hidden></p>
+      </section>
+      <section class="market-panel">
+        <h2>Trading performance and positions</h2>
+        <p id="market-account">Account-wide exposure unavailable.</p>
+        <p id="market-performance">Live performance unavailable.</p>
+        <ul id="market-positions"></ul>
+        <a href="/">Account-wide financial overview and exposure</a>
+      </section>
+      <section class="market-panel">
+        <h2>Research and AI assessments</h2>
+        <p>Market-wide research activity is unavailable until the API supplies verified market scope.</p>
+        <a id="market-analysis" href="/asset-analysis/">Open Asset Analysis</a>
+      </section>
+      <section class="market-panel market-news">
+        <h2>Contextual news</h2>
+        <label for="market-news-asset">Asset news</label>
+        <select id="market-news-asset"><option value="">Select an asset</option></select>
+        <div id="market-news-content"><p>Select an asset to view its saved news themes.</p></div>
+        <a href="/news/">All news and themes</a> · <a href="/schedule/">Economic calendar</a>
+      </section>
+      <section id="market-embedded-explorer" class="market-panel"></section>
+      <section class="market-panel"><h2>Trade history</h2><ul id="market-history"><li>Market history unavailable.</li></ul></section>
+    </div>
+    <p id="market-unavailable" class="market-panel" hidden>Coming soon · Market data is unavailable for this category. <a href="/">Return to Overview</a></p>
+    <noscript>JavaScript is required to load market observations. <a href="/">Overview</a></noscript>
+  </main>
+  <footer class="site-legal-footer"><div class="site-footer-bar"><span>© 2026 RRR.Trading</span></div></footer>
+</body>
+</html>

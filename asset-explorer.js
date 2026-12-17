@@ -11,6 +11,15 @@
   const money = n => n === null ? '—' : new Intl.NumberFormat('en-US',{maximumSignificantDigits:9}).format(n) + ' USDT';
   const amount = n => n === null ? '—' : new Intl.NumberFormat('en-US',{maximumSignificantDigits:7,notation:n>=1e9?'compact':'standard'}).format(n);
   let snapshot = null, rows = [], busy = false, limit = 50;
+  const params = new URLSearchParams(location.search);
+  const requestedClass = params.get('class');
+  const requestedMarket = window.MarketContext?.fromURL(
+    '/markets/?market='+encodeURIComponent(params.get('market')||'')+
+    (params.get('section')?'&section='+encodeURIComponent(params.get('section')):''));
+  const scopedClasses = requestedMarket ? window.MarketContext.classesFor(requestedMarket.id,requestedMarket.section) : null;
+  let marketClasses = scopedClasses;
+  if (scopedClasses?.length === 1) $('class').value = scopedClasses[0];
+  if (classes.includes(requestedClass)) $('class').value = requestedClass;
   function validCatalogue(c) {
     return c?.version === 'asset-catalogue-read-v1' && c.mode === 'bybit_live' && c.read_only === true
       && ['AVAILABLE','PARTIAL','STALE'].includes(c.status) && c.source === 'BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY'
@@ -40,6 +49,7 @@
     const query = $('search').value.trim().toLocaleLowerCase(), assetClass = $('class').value;
     const eligibility = $('eligibility').value, order = $('sort').value;
     const filtered = rows.filter(r => `${assetName(r)} ${r.instrument_id}`.toLocaleLowerCase().includes(query)
+      && (!marketClasses || marketClasses.includes(r.asset_class))
       && (assetClass === 'all' || r.asset_class === assetClass)
       && (eligibility === 'all' || (eligibility === 'exchange' ? r.exchange_status === 'Trading' : r.account_eligibility === 'NOT_ASSESSED')));
     const descending = order !== 'name';
@@ -97,7 +107,7 @@
   }
   window.addEventListener('rrr-asset-display-names-updated',()=>{if(snapshot)render();});
   for(const id of ['search','class','eligibility','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=50;render();});
-  $('clear').addEventListener('click',()=>{$('search').value='';$('class').value='all';$('eligibility').value='all';$('sort').value='turnover';limit=50;render();$('search').focus();});
+  $('clear').addEventListener('click',()=>{marketClasses=scopedClasses;$('search').value='';$('class').value='all';$('eligibility').value='all';$('sort').value='turnover';limit=50;render();$('search').focus();});
   $('refresh').addEventListener('click',()=>refresh(true));
   $('more').addEventListener('click',()=>{limit+=50;render();});
   refresh();

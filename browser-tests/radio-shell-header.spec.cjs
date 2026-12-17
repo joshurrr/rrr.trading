@@ -30,18 +30,13 @@ for (const width of [701, 1440]) {
     }))).toEqual({ referrer: '', height: 0 });
     await expect(content.locator('.site-header')).toBeHidden();
     await expect(content.locator('.operating-modes')).toBeHidden();
-    const menu = page.locator('#intelligence-shortcuts');
-    const toggle = page.locator('[data-page="intelligence"]');
-    await toggle.click();
-    await expect(menu).toBeVisible();
-    await toggle.click();
-    await expect(menu).toBeHidden();
-    await toggle.click();
-    await menu.getByRole('link', { name: 'News & Themes' }).click();
+    await page.locator('.operating-modes [data-page="crypto"]').click();
+    await expect(page).toHaveURL('https://rrr.trading/markets/?market=crypto');
+    await expect(content.locator('#market-title')).toHaveText('CRYPTO');
+    await content.getByRole('link', { name: 'All news and themes' }).click();
     await expect(page).toHaveURL('https://rrr.trading/news/');
     await expect(content.locator('main')).toBeVisible();
     await expect(content.locator('.site-header')).toBeHidden();
-    await expect(menu).toBeHidden();
 
     // Exercise the same document at top level without the normal shell redirect.
   await page.route('**/radio-navigation.js?*', route => route.fulfill({ body: '' }));

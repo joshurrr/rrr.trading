@@ -30,14 +30,7 @@
       history.replaceState({scrollY:frame.contentWindow.scrollY}, '', location.href);
       history.pushState(null, '', route(url));
     }
-    document.querySelectorAll('[data-page]').forEach(link => {
-      let key = url.pathname.startsWith('/demo/') || url.pathname.startsWith('/website/demo/') ? 'bots' : url.pathname.split('/')[1] || 'home';
-      if (['macro','news','themes','crypto-scanner','market-conditions','research-news','trading-assessment','schedule'].includes(key)) key = 'intelligence';
-      if (['asset-explorer','asset-analysis'].includes(key)) key = 'v4-trading';
-      if (link.dataset.page === key) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    });
-    document.querySelectorAll('.intelligence-shortcuts a').forEach(link => { if(link.pathname === url.pathname || link.pathname + 'index.html' === url.pathname) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); });
+    window.SiteMarketNavigation?.activate(url.href);
     error.hidden = true;
     clearTimeout(timeout);
     timeout = setTimeout(() => { error.hidden = false; }, 20000);
@@ -76,7 +69,7 @@
     alignHeader();
     frame.title = doc.title;
     const actual = internal(frame.contentWindow.location.href);
-    if (actual && actual.pathname !== location.pathname) history.replaceState(null, '', route(actual));
+    if (actual && route(actual) !== route(new URL(location.href))) history.replaceState(null, '', route(actual));
     doc.addEventListener('click', click);
     // A frame navigation destroys its JS realm, polling loops and observers.
     // No script evaluation or global timer monkey-patching is needed.

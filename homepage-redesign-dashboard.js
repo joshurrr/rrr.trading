@@ -512,6 +512,7 @@
       }
     });
     const nasdaqCard=cardNodes[2],nqRow=rows[2].nasdaq;
+    nasdaqCard.style.display="none";
     nasdaqCard.dataset.nasdaqMode='perpetual';
     nasdaqCard.querySelector('.home-nasdaq-footer')?.remove();
     if(nqRow){

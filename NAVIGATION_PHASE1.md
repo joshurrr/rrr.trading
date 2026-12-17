@@ -103,3 +103,11 @@ statistics/reset, positions, strategy, risk, execution or learning was changed.
 No backend restart/build/deployment or administrative/trading write was performed.
 Stop after navigation redesign Phase 1; schedule Phase 2 and homepage Phase 3
 remain deferred.
+
+## F1/F2 market navigation follow-up
+
+The primary menu now contains Crypto, Equities, Commodities and FX. Crypto
+uses the existing homepage. Category links use the shared market dashboard.
+News and Asset Explorer remain accessible through their existing routes and
+dashboard sections. Admin is linked from the footer. The persistent radio shell
+continues to own desktop navigation and browser history.

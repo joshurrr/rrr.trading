@@ -235,3 +235,55 @@ body main>.shell{box-sizing:border-box;width:100%;max-width:none}
 [data-site-header] .intelligence-shortcuts a[aria-current="page"]{background:#173644;color:#67dcf2}
 
 [data-site-header] .intelligence-navigation>.mode-button[data-page="v4-trading"]{--neon:173,137,255}
+
+:root {
+  --market-overview: #ff5b92;
+  --market-crypto: #25e0ff;
+  --market-stocks: #50db9d;
+  --market-etfs: #ad89ff;
+  --market-forex: #469bff;
+  --market-commodities: #f2c45e;
+}
+[data-site-header] .operating-modes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+[data-site-header] .mode-button[data-page="overview"] { --neon: 255,91,146; }
+[data-site-header] .mode-button[data-page="crypto"] { --neon: 37,224,255; }
+[data-site-header] .mode-button[data-page="stocks"] { --neon: 80,219,157; }
+[data-site-header] .mode-button[data-page="etfs"] { --neon: 173,137,255; }
+[data-site-header] .mode-button[data-page="forex"] { --neon: 70,155,255; }
+[data-site-header] .mode-button[data-page="commodities"] { --neon: 242,196,94; }
+.legacy-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  padding: 12px;
+  font-size: .85rem;
+}
+.legacy-links a, [data-admin-link] { color: #a6bdd2; }
+.legacy-links a:hover, [data-admin-link]:hover { color: #fff; text-decoration: underline; }
+.account-overview-heading {
+  border-bottom: 1px solid var(--market-overview);
+  padding: 16px 0;
+}
+.account-overview-heading h1 { color: var(--market-overview); margin: 0; }
+.account-overview-heading p { margin: 4px 0; }
+.account-overview-heading p:last-child { color: #a6bdd2; font-size: .9rem; }
+[data-site-header][data-market-view="scoped"] .header-targets,
+[data-site-header][data-market-view="scoped"] .header-commentary { display: none; }
+@media (max-width: 600px) {
+  [data-site-header] .operating-modes { gap: 6px; padding-inline: 10px; }
+  [data-site-header] .operating-modes .mode-button {
+    min-height: 44px;
+    padding: 7px 4px;
+    font-size: 11px;
+    flex-direction: row;
+  }
+}
+@media (max-width: 360px) {
+  [data-site-header] .operating-modes .mode-button { flex-direction: column; }
+}
+
+[data-site-header] .mode-button[data-page="equities"] { --neon: 80,219,157; }
+[data-site-header] .mode-button[data-page="fx"] { --neon: 70,155,255; }
