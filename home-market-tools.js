@@ -4,31 +4,7 @@
   if(!host)return;
   const news=document.getElementById('home-market-news-select');
   const content=document.getElementById('home-market-news-content');
-  let busy=false,selected='',catalogue=null,account=null;
-  function positions(){
-    const target=document.getElementById('home-crypto-position-summary');
-    if(!target)return;
-    const source=account?.open_positions,now=Date.now();
-    if(!catalogue||!(Date.parse(catalogue.valid_until)>now)||account?.mode!=='bybit_live'
-      ||account.version!=='live-read-api-v1'||!(now-Date.parse(account.served_at)<120000)
-      ||!(Date.parse(account.served_at)<=now+30000)||source?.verified_inventory!==true
-      ||source.inventory_availability!=='AVAILABLE'||!(Date.parse(source.expires_at)>now)||!Array.isArray(source.items)){
-      target.textContent='Verified crypto position inventory unavailable.';return;
-    }
-    let unknown=0;const crypto=[];
-    for(const row of source.items){
-      const id=row.identity||row;
-      const asset=catalogue.assets.find(a=>a.exchange===id.exchange&&a.instrument_type===id.instrument_type
-        &&a.instrument_id===row.symbol&&(id.instrument_id||row.symbol)===a.instrument_id);
-      if(!asset){unknown++;continue;}
-      if(window.MarketContext.matches(asset,'crypto'))crypto.push(asset.instrument_id+' · '+(['LONG','SHORT'].includes(row.side)?row.side:'Side unknown'));
-    }
-    target.textContent=(crypto.length?crypto.join(' / '):'No classified crypto positions found.')
-      +(unknown?' · '+unknown+' account position(s) unclassified.':'');
-  }
-  window.addEventListener('rrr-v4-home-position-snapshot',event=>{
-    account=event.detail?.data;positions();
-  });
+  let busy=false,selected='';
   news.addEventListener('change',()=>{
     selected=news.value;
     const inner=document.createElement('div');content.replaceChildren(inner);
@@ -52,7 +28,6 @@
           &&/^[A-Z0-9]{1,30}USDT$/.test(a.instrument_id)&&a.symbol===a.instrument_id))throw Error();
       cat=c;
     }catch{}finally{busy=false;}
-    catalogue=cat;positions();
     const assets=(cat?.assets||[]).filter(a=>window.MarketContext.matches(a,'crypto'));
     window.MarketExplorer.render(host,cat,assets,'crypto');
     news.replaceChildren(new Option('Select a crypto asset',''));

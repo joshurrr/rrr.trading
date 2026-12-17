@@ -11,8 +11,6 @@
 #home-market-tools{margin:20px 0;display:grid;gap:16px}
 #home-market-tools>section{padding:18px;border:1px solid #254355;border-radius:12px;background:#0b1520}
 .home-market-tools-placeholder{display:block}
-#home-crypto-positions{padding:16px;border:1px solid #254355;border-radius:12px;background:#0b1520;margin-block:16px}
-#home-crypto-positions h2{color:#6deaff;margin:0 0 8px}
 #home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:700px){#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:minmax(0,1fr)}}
