@@ -10,7 +10,7 @@ const markets = window.MarketContext;
 const icons = {
   overview: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18.5 5.5"/>',
   crypto: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
-  equities: '<path d="M3 20h18M6 16v-5m6 5V7m6 9V3"/>',
+  stocks: '<path d="M3 20h18M6 16v-5m6 5V7m6 9V3"/>',
   etfs: '<rect x="3" y="4" width="8" height="8" rx="1"/><rect x="13" y="12" width="8" height="8" rx="1"/><path d="M15 5h5v5M4 15v5h5"/>',
   fx: '<path d="M3 8h17l-4-4m5 12H4l4 4"/>',
   commodities: '<path d="M8 5h8l4 7H4l4-7Zm-4 9h7l2 6H2l2-6Zm11 0h5l2 6h-7l-2-6"/>',

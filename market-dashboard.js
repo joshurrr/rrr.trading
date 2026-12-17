@@ -17,12 +17,12 @@
     return;
   }
   document.body.dataset.market = market.id;
-  const stocksLayout = market.id === 'equities' && market.section === 'stocks';
+  const stocksLayout = market.id === 'stocks' && market.section === 'stocks';
   if (stocksLayout) document.body.dataset.layout = 'stocks';
   const section = market.sections.find(s => s.id === market.section);
   $('title').textContent = market.label + (section && section.id !== 'stocks' ? ' · ' + section.label : '');
   const tabs = $('tabs');
-  tabs.hidden = market.id === 'equities';
+  tabs.hidden = market.id === 'stocks';
   if (!tabs.hidden) for (const sub of market.sections) {
     const link = node('a', sub.label);
     link.href = context.href(market.id, sub.id);
@@ -100,7 +100,7 @@
         + ' unchanged · ' + changes.length + ' of ' + assets.length + ' catalogue instruments with 24h change'
       : 'Breadth unavailable.';
     const stockHost = document.getElementById('stock-breadth-host');
-    if (stockHost && market.id === 'equities' && market.section === 'stocks') {
+    if (stockHost && market.id === 'stocks' && market.section === 'stocks') {
       stockHost.hidden = false;
       document.getElementById('generic-breadth').hidden = true;
       window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
@@ -226,7 +226,7 @@
     if (document.hidden) return;
     if (catalogue && !current(catalogue)) { renderMarket(); renderLive(); }
     else if (live) renderLive();
-    if (market.id === 'equities' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
+    if (market.id === 'stocks' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
   }, 10000);
   setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => {

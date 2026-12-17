@@ -2,7 +2,7 @@
 ((scope) => {
   const definitions = [
     ['crypto','CRYPTO',[]],
-    ['equities','STOCKS',[['stocks','Stocks','EQUITIES'],['etfs','ETFs','EQUITY_ETFS'],['indices','Indices','EQUITY_INDICES']]],
+    ['stocks','STOCKS',[['stocks','Stocks','EQUITIES'],['etfs','ETFs','EQUITY_ETFS'],['indices','Indices','EQUITY_INDICES']]],
     ['commodities','COMMODITIES',[['precious-metals','Precious Metals','PRECIOUS_METALS'],['energy','Energy','ENERGY'],['industrial-metals','Industrial Metals','INDUSTRIAL_METALS']]],
     ['fx','FX',[['majors','Majors',null],['minors','Minors',null],['exotics','Exotics',null]]]
   ];
@@ -11,11 +11,11 @@
     sections:Object.freeze(sections.map(([id,label,cls])=>Object.freeze({id,label,cls})))
   })));
   const get = id => markets.find(m=>m.id===id) || null;
-  const aliases = {overview:'crypto',stocks:'equities',etfs:'equities',indices:'equities',forex:'fx'};
+  const aliases = {overview:'crypto',etfs:'stocks',indices:'stocks',forex:'fx'};
   const href = (id,section) => {
     if(id==='overview'||id==='crypto'&&!section)return '/';
     const primary=aliases[id]||id;
-    const sub=section||(['stocks','etfs','indices'].includes(id)?id:null);
+    const sub=section||(['etfs','indices'].includes(id)?id:null);
     return '/markets/?market='+encodeURIComponent(primary)+(sub?'&section='+encodeURIComponent(sub):'');
   };
   function fromURL(value) {
@@ -29,7 +29,7 @@
     return {...market,section:section||null};
   }
   function classesFor(id,section) {
-    if(aliases[id]){if(['stocks','etfs','indices'].includes(id))section=id;id=aliases[id];}
+    if(aliases[id]){if(['etfs','indices'].includes(id))section=id;id=aliases[id];}
     const market=get(id);
     if(!market)return [];
     if(!section)return market.classes;

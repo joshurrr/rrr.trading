@@ -64,5 +64,4 @@
   .market-panel { padding: 14px; }
 }
 
-[data-market="equities"] .market-dashboard { --accent: var(--market-stocks); }
 [data-market="fx"] .market-dashboard { --accent: var(--market-forex); }

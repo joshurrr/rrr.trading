@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
     const page = await browser.newPage();
     await page.route('https://api.rrr.trading/**', r=>r.fulfill({status:503,body:'Unavailable'}));
     await page.route('https://stream.radiorrr.com/**', r=>r.abort());
-    for (const [url,key] of [['/','crypto'],['/markets/?market=equities','equities'],['/markets/?market=commodities','commodities'],['/markets/?market=fx','fx']]) {
+    for (const [url,key] of [['/','crypto'],['/markets/?market=stocks','stocks'],['/markets/?market=commodities','commodities'],['/markets/?market=fx','fx']]) {
       await page.goto('http://localhost:8765'+url);
       const nav=page.locator('.operating-modes');
       await nav.waitFor();

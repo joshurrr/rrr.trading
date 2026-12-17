@@ -8,21 +8,24 @@ const snapshot = require('./public-financial-snapshot.js');
 const script = fs.readFileSync(__dirname + '/market-dashboard.js', 'utf8');
 
 test('primary routes, defaults and exact catalogue classes', () => {
-  assert.deepEqual(markets.markets.map(m => m.id), ['crypto','equities','commodities','fx']);
+  assert.deepEqual(markets.markets.map(m => m.id), ['crypto','stocks','commodities','fx']);
   assert.deepEqual(markets.markets.map(m => m.label), ['CRYPTO','STOCKS','COMMODITIES','FX']);
   assert.equal(markets.fromURL('/').id, 'crypto');
   assert.equal(markets.href('crypto'), '/');
-  for (const [id, section] of [['equities','stocks'],['commodities','precious-metals'],['fx','majors']]) {
+  for (const [id, section] of [['stocks','stocks'],['commodities','precious-metals'],['fx','majors']]) {
     assert.equal(markets.fromURL(markets.href(id)).section, section);
     for (const sub of markets.get(id).sections)
       assert.equal(markets.fromURL(markets.href(id,sub.id)).section, sub.id);
   }
+  assert.equal(markets.href('stocks'), '/markets/?market=stocks');
+  assert.equal(markets.fromURL('/markets/?market=stocks').id, 'stocks');
+  assert.equal(markets.fromURL('/markets/?market=equities'), null);
   assert.equal(markets.fromURL('/markets/?market=stocks').section, 'stocks');
   assert.equal(markets.fromURL('/markets/?market=unknown'), null);
   assert.equal(markets.fromURL('/markets/?market=fx&section=stocks'), null);
-  assert(markets.matches({ exchange: 'bybit', instrument_type: 'linear_perpetual', asset_class: 'EQUITIES' }, 'equities','stocks'));
-  assert(!markets.matches({ exchange: 'bybit', instrument_type: 'linear_perpetual', asset_class: 'CRYPTO' }, 'equities','stocks'));
-  assert(!markets.matches({ exchange: 'other', instrument_type: 'linear_perpetual', asset_class: 'EQUITIES' }, 'equities','stocks'));
+  assert(markets.matches({ exchange: 'bybit', instrument_type: 'linear_perpetual', asset_class: 'EQUITIES' }, 'stocks','stocks'));
+  assert(!markets.matches({ exchange: 'bybit', instrument_type: 'linear_perpetual', asset_class: 'CRYPTO' }, 'stocks','stocks'));
+  assert(!markets.matches({ exchange: 'other', instrument_type: 'linear_perpetual', asset_class: 'EQUITIES' }, 'stocks','stocks'));
   assert.deepEqual(markets.classesFor('fx','majors'), []);
 });
 
@@ -68,7 +71,7 @@ async function run(id, cat = catalogue(), account = live()) {
 test('market dashboards isolate catalogue, positions and contextual news', async () => {
   for (const [id, included, excluded] of [['crypto', 'BTCUSDT', 'AAPLUSDT'], ['stocks', 'AAPLUSDT', 'BTCUSDT']]) {
     const app = await run(id);
-    assert.equal(app.document.body.dataset.market, id === 'stocks' ? 'equities' : id);
+    assert.equal(app.document.body.dataset.market, id === 'stocks' ? 'stocks' : id);
     assert.equal(app.requests.length, 2);
     assert.match(app.get('snapshot').children[0].children[1].textContent, new RegExp(included));
     assert(!JSON.stringify(app.get('snapshot')).includes(excluded));
@@ -144,7 +147,7 @@ test('persistent shell preserves query routes and restores market context on his
 });
 
 test('both Stocks routes mount the graphical panel using the live stock feed', async () => {
-  for (const route of ['equities', 'equities&section=stocks']) {
+  for (const route of ['stocks', 'stocks&section=stocks']) {
     const account = live();
     const stock = { version: 'bybit-stock-breadth-v1', frames: { '24h': { covered: 8 } } };
     account.overview = { stock_breadth: stock };
@@ -160,7 +163,7 @@ test('both Stocks routes mount the graphical panel using the live stock feed', a
 });
 test('ETF and index routes keep their existing breadth presentation', async () => {
   for (const section of ['etfs','indices']) {
-    const app = await run('equities&section=' + section);
+    const app = await run('stocks&section=' + section);
     assert.equal(app.elements.get('stock-breadth-host').hidden, true);
     assert.equal(app.stockCalls.length, 0);
   }
