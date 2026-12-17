@@ -20,3 +20,11 @@
 .crypto-dashboard-title{max-width:1200px;margin:18px auto 0;color:#6deaff;font-size:1.5rem}
 
 .stock-breadth-host { grid-column: 1 / -1; min-width: 0; }
+
+.stock-breadth-host {
+  --market-border: #2b6177;
+  --market-up: #35efa5;
+  --market-down: #ff6178;
+  --market-muted: #a6bed0;
+  --market-cyan: #6fe6f6;
+}

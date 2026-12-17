@@ -14,7 +14,18 @@
     const lead=Math.round((up-down)*100)/100;
     return lead>=10?'positive':lead<=-10?'negative':'neutral';
   }
-  function renderStockPulse(stock,now){
+  let retainedStock=null;
+  function renderStockPulse(incoming,now){
+    const frame24=incoming?.frames?.['24h'];
+    const validSource=incoming?.version==='bybit-stock-breadth-v1'&&incoming.universe==='bybit_listed_equity_perpetual_subset'&&
+      viewState({...incoming,state:incoming.status==='STALE'?'STALE':'CURRENT'},now)!=='UNAVAILABLE'&&
+      ['AVAILABLE','PARTIAL','STALE'].includes(incoming.status)&&frame24&&
+      ['eligible','covered','advancing','declining','unchanged'].every(k=>Number.isInteger(frame24[k])&&frame24[k]>=0)&&
+      frame24.covered>0&&frame24.covered<=frame24.eligible&&frame24.advancing+frame24.declining+frame24.unchanged===frame24.covered;
+    if(validSource&&(!retainedStock||stamp(incoming.source_at)>=stamp(retainedStock.source_at)))retainedStock=incoming;
+    const stock=retainedStock;
+    const panel=$('home-market-pulse');
+    if(panel)panel.dataset.view='stock';
     const heading=$('home-pulse-daily-title'),total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
     if(heading)heading.textContent='24h Stock Perpetual Breadth';
     const source=$('home-pulse-source'),condition=$('home-pulse-condition'),title=$('home-pulse-condition-title');

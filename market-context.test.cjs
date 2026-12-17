@@ -50,18 +50,19 @@ const live = () => ({ version: 'live-read-api-v1', mode: 'bybit_live', served_at
       instrument_type: 'linear_perpetual', identity: identity(a.symbol) })) },
   completed_trades: { availability: 'AVAILABLE', as_of: iso(0), expires_at: iso(120000), items: [] } });
 async function run(id, cat = catalogue(), account = live()) {
-  const elements = new Map(), requests = [], news = [], ticks = [];
+  const elements = new Map(), requests = [], news = [], ticks = [], stockCalls = [];
   const get = key => { if (!elements.has(key)) elements.set(key, new Element(key)); return elements.get(key); };
+  get('stock-breadth-host').hidden = true;
   const document = { body: { dataset: {} }, hidden: false, getElementById: get,
     createElement: tag => new Element(tag), addEventListener() {} };
-  const window = { MarketContext: markets, PublicFinancialSnapshot: snapshot, EvolvingIntelligence: { mount: (host, args) => news.push({ host, ...args }) } };
+  const window = { MarketContext: markets, PublicFinancialSnapshot: snapshot, StockBreadthPanel: {render: (...args) => stockCalls.push(args)}, EvolvingIntelligence: { mount: (host, args) => news.push({ host, ...args }) } };
   const sandbox = { window, document, location: { href: 'https://rrr.trading/markets/?market=' + id },
     Option: function (text, value) { this.textContent = text; this.value = value; },
     Date, Intl, AbortSignal, setInterval: fn => ticks.push(fn),
     fetch: async url => { requests.push(url); return { ok: true, json: async () => url.endsWith('asset-catalogue') ? cat : account }; } };
   vm.runInNewContext(script, sandbox);
   await new Promise(resolve => setImmediate(resolve));
-  return { get: key => get('market-' + key), requests, news, ticks, document };
+  return { get: key => get('market-' + key), requests, news, ticks, document, elements, stockCalls };
 }
 test('market dashboards isolate catalogue, positions and contextual news', async () => {
   for (const [id, included, excluded] of [['crypto', 'BTCUSDT', 'AAPLUSDT'], ['stocks', 'AAPLUSDT', 'BTCUSDT']]) {
@@ -139,4 +140,24 @@ test('persistent shell preserves query routes and restores market context on his
   events.popstate();
   assert.equal(frameURL.search, '?market=crypto');
   assert.equal(new URL(activations.at(-1)).search, '?market=crypto');
+});
+
+test('both Stocks routes mount the graphical panel using the live stock feed', async () => {
+  for (const route of ['equities', 'equities&section=stocks']) {
+    const account = live();
+    const stock = { version: 'bybit-stock-breadth-v1', frames: { '24h': { covered: 8 } } };
+    account.overview = { stock_breadth: stock };
+    const app = await run(route, catalogue(), account);
+    assert.equal(app.elements.get('stock-breadth-host').hidden, false);
+    assert.equal(app.elements.get('generic-breadth').hidden, true);
+    assert.equal(app.stockCalls.at(-1)[0], stock);
+    assert.equal(app.requests.length, 2);
+  }
+});
+test('ETF and index routes keep their existing breadth presentation', async () => {
+  for (const section of ['etfs','indices']) {
+    const app = await run('equities&section=' + section);
+    assert.equal(app.elements.get('stock-breadth-host').hidden, true);
+    assert.equal(app.stockCalls.length, 0);
+  }
 });

@@ -95,10 +95,10 @@
         + changes.filter(v => v < 0).length + ' falling / ' + changes.filter(v => v === 0).length
         + ' unchanged · ' + changes.length + ' of ' + assets.length + ' catalogue instruments with 24h change'
       : 'Breadth unavailable.';
-    const stockHost = $('stock-breadth-host');
-    if (stockHost && market.id === 'equities') {
+    const stockHost = document.getElementById('stock-breadth-host');
+    if (stockHost && market.id === 'equities' && market.section === 'stocks') {
       stockHost.hidden = false;
-      $('generic-breadth').hidden = true;
+      document.getElementById('generic-breadth').hidden = true;
       window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
     }
     const select = $('news-asset'), previous = newsAsset;
@@ -222,7 +222,7 @@
     if (document.hidden) return;
     if (catalogue && !current(catalogue)) { renderMarket(); renderLive(); }
     else if (live) renderLive();
-    if (market.id === 'equities') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
+    if (market.id === 'equities' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
   }, 10000);
   setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => {
