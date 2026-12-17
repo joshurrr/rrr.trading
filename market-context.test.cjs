@@ -9,6 +9,7 @@ const script = fs.readFileSync(__dirname + '/market-dashboard.js', 'utf8');
 
 test('primary routes, defaults and exact catalogue classes', () => {
   assert.deepEqual(markets.markets.map(m => m.id), ['crypto','equities','commodities','fx']);
+  assert.deepEqual(markets.markets.map(m => m.label), ['CRYPTO','STOCKS','COMMODITIES','FX']);
   assert.equal(markets.fromURL('/').id, 'crypto');
   assert.equal(markets.href('crypto'), '/');
   for (const [id, section] of [['equities','stocks'],['commodities','precious-metals'],['fx','majors']]) {
@@ -148,6 +149,9 @@ test('both Stocks routes mount the graphical panel using the live stock feed', a
     const stock = { version: 'bybit-stock-breadth-v1', frames: { '24h': { covered: 8 } } };
     account.overview = { stock_breadth: stock };
     const app = await run(route, catalogue(), account);
+    assert.equal(app.get('title').textContent, 'STOCKS');
+    assert.equal(app.get('tabs').hidden, true);
+    assert.equal(app.get('tabs').children.length, 0);
     assert.equal(app.elements.get('stock-breadth-host').hidden, false);
     assert.equal(app.elements.get('generic-breadth').hidden, true);
     assert.equal(app.stockCalls.at(-1)[0], stock);

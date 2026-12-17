@@ -24,3 +24,22 @@
   --market-muted: #a6bed0;
   --market-cyan: #6fe6f6;
 }
+
+.market-tabs[hidden] { display: none; }
+#market-panels #stock-breadth-host #stock-tickers {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+#market-panels #stock-breadth-host #stock-tickers .home-coin-card {
+  --coin-accent: #6fe6f680;
+  grid-template-columns: minmax(0,1fr) 32%;
+  grid-template-areas: "ticker ticker" "price chart" "change chart";
+  padding: 14px 18px;
+}
+#market-panels #stock-breadth-host #stock-tickers .home-coin-card :is(h3,small) { white-space: normal; overflow-wrap: anywhere; }
+#market-panels #stock-breadth-host #stock-tickers .home-coin-card h3 { font-size: 16px; }
+@media(max-width: 720px) {
+  #market-panels #stock-breadth-host #stock-tickers { grid-template-columns: minmax(0,1fr); }
+}

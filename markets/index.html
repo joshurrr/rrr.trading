@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/site-footer.css?v=20261201.rrr-network">
   <link rel="stylesheet" href="/evolving-intelligence.css?v=20261109.asset-news">
   <link rel="stylesheet" href="/market-dashboard.css?v=20261217.f1">
-  <script src="/market-context.js?v=20261217.f1" defer></script><script src="/site-header.js?v=20261217.f1" defer></script>
+  <script src="/market-context.js?v=20261217.stocks" defer></script><script src="/site-header.js?v=20261217.f1" defer></script>
   <script src="/public-financial-snapshot.js?v=20261211.sol-retention" defer></script>
   <script src="/asset-analysis/asset-analysis.js?v=20261213.catalogue-modal" defer></script>
   <script src="/evolving-intelligence.js?v=20261109.asset-news" defer></script>
@@ -19,10 +19,11 @@
   <script src="/homepage-analysis-modal.js?v=20261128.home-asset-navigation" defer></script>
   <link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261128.home-asset-navigation">
   <link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news">
-  <script src="/market-dashboard.js?v=20261217.breadth4" defer></script>
-<link rel="stylesheet" href="/market-explorer.css?v=20261217.breadth4">
+  <script src="/homepage-redesign-dashboard.js?v=20261217.stocks" defer></script>
+  <script src="/market-dashboard.js?v=20261217.stocks" defer></script>
+<link rel="stylesheet" href="/market-explorer.css?v=20261217.stocks">
 <link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261217.breadth3">
-<script src="/stock-breadth-panel.js?v=20261217.breadth4" defer></script>
+<script src="/stock-breadth-panel.js?v=20261217.stocks" defer></script>
 </head>
 <body data-page="market-dashboard">
   <div data-site-header data-banner-calendar></div>
@@ -40,7 +41,9 @@
         <div id="market-snapshot" class="market-snapshot"></div>
         <a id="market-explorer" href="/asset-explorer/">Open Asset Explorer</a>
       </section>
-      <div id="stock-breadth-host" class="stock-breadth-host" hidden><section id="home-market-pulse" aria-labelledby="home-pulse-title">
+      <div id="stock-breadth-host" class="stock-breadth-host" hidden>
+        <div id="stock-tickers" class="home-market-cards" aria-label="Bybit ETF-linked perpetuals"></div>
+        <section id="home-market-pulse" aria-labelledby="home-pulse-title">
 <div class="home-breadth-panel">
   <div class="home-pulse-header">
     <div class="home-pulse-brand">
@@ -48,7 +51,7 @@
       <div><h3 id="home-pulse-title" class="home-section-heading">Breadth and Momentum</h3><small id="home-pulse-source">Intraday source unavailable</small></div>
     </div>
     <div class="home-pulse-daily">
-      <h4 id="home-pulse-daily-title">24h Crypto Breadth</h4>
+      <h4 id="home-pulse-daily-title">24h Stock Breadth</h4>
       <strong id="home-pulse-daily">Unavailable</strong>
       <small id="home-pulse-coverage" hidden></small>
     </div>

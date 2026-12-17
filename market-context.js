@@ -2,7 +2,7 @@
 ((scope) => {
   const definitions = [
     ['crypto','CRYPTO',[]],
-    ['equities','EQUITIES',[['stocks','Stocks','EQUITIES'],['etfs','ETFs','EQUITY_ETFS'],['indices','Indices','EQUITY_INDICES']]],
+    ['equities','STOCKS',[['stocks','Stocks','EQUITIES'],['etfs','ETFs','EQUITY_ETFS'],['indices','Indices','EQUITY_INDICES']]],
     ['commodities','COMMODITIES',[['precious-metals','Precious Metals','PRECIOUS_METALS'],['energy','Energy','ENERGY'],['industrial-metals','Industrial Metals','INDUSTRIAL_METALS']]],
     ['fx','FX',[['majors','Majors',null],['minors','Minors',null],['exotics','Exotics',null]]]
   ];

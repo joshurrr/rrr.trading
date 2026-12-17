@@ -18,9 +18,10 @@
   }
   document.body.dataset.market = market.id;
   const section = market.sections.find(s => s.id === market.section);
-  $('title').textContent = market.label + (section ? ' · ' + section.label : '');
+  $('title').textContent = market.label + (section && section.id !== 'stocks' ? ' · ' + section.label : '');
   const tabs = $('tabs');
-  for (const sub of market.sections) {
+  tabs.hidden = market.id === 'equities';
+  if (!tabs.hidden) for (const sub of market.sections) {
     const link = node('a', sub.label);
     link.href = context.href(market.id, sub.id);
     if (sub.id === market.section) link.setAttribute('aria-current', 'page');
@@ -99,7 +100,7 @@
     if (stockHost && market.id === 'equities' && market.section === 'stocks') {
       stockHost.hidden = false;
       document.getElementById('generic-breadth').hidden = true;
-      window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
+      window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
     }
     const select = $('news-asset'), previous = newsAsset;
     select.replaceChildren(new Option('Select an asset', ''));
@@ -222,7 +223,7 @@
     if (document.hidden) return;
     if (catalogue && !current(catalogue)) { renderMarket(); renderLive(); }
     else if (live) renderLive();
-    if (market.id === 'equities' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
+    if (market.id === 'equities' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
   }, 10000);
   setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => {
