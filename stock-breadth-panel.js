@@ -52,9 +52,11 @@
     let available=0;
     for(const [key,label] of [['5m','5 Min'],['15m','15 Min'],['1h','1 Hour'],['4h','4 Hour']]){
       const f=stock?.frames?.[key];
-      const data={label,state};
+      const data={label,state,warming:state==='CURRENT'&&f?.status==='WARMING_UP'};
       if(state==='CURRENT'&&validCounts(f)&&f.valid!==false&&
-        ['AVAILABLE','PARTIAL'].includes(f.status??f.state??'AVAILABLE')){
+        ['AVAILABLE','PARTIAL'].includes(f.status??f.state??'AVAILABLE')&&
+        stamp(f.baseline_at)!==null&&stamp(f.source_at)===stamp(stock.source_at)&&
+        stamp(f.baseline_at)<stamp(f.source_at)){
         const up=100*f.advancing/f.covered,down=100*f.declining/f.covered;
         Object.assign(data,{up,down,neutral:100*f.unchanged/f.covered,missing:0,
           tone:breadthDirection({up,down}),covered:f.covered,tracked:f.eligible,
@@ -63,7 +65,8 @@
       }
       const card=window.MarketVisuals.renderTimeframe(data);
       if(data.sampled){
-        card.title=label+' · Bybit stock perpetuals · '+date(stock.source_at);
+        card.title=label+' · Bybit stock perpetual ticker samples · '+date(f.baseline_at)+' to '+date(f.source_at);
+        if(f.unknown_trade_time)card.append(node('small','Trade time unverified'));
         if(f.covered<f.eligible||f.status==='PARTIAL'||f.state==='PARTIAL')card.append(node('small','Partial coverage'));
       }
       host.append(card);
