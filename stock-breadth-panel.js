@@ -38,6 +38,10 @@
         node('small','24h '+note+(points?'':' · Chart unavailable')),chart);
       host.append(card);
     }
+    const breadth=node('article');
+    breadth.id='stock-breadth-card';breadth.className='home-market-card stock-breadth-card';
+    breadth.append(node('h3','24h Stock Breadth'),node('strong','Unavailable'),node('small','No verified breadth'));
+    host.append(breadth);
   }
   function validCounts(f){
     return f&&['eligible','covered','advancing','declining','unchanged'].every(k=>Number.isInteger(f[k])&&f[k]>=0)&&
@@ -81,6 +85,14 @@
     const note=$('home-pulse-condition-note'),frames=$('home-pulse-frames'),summary=$('home-pulse-summary');
     const frame=stock?.frames?.['24h'];
     const state=stock?viewState({...stock,state:stock.status==='STALE'?'STALE':'CURRENT'},now):'UNAVAILABLE';
+    const top=$('stock-breadth-card');
+    if(top){
+      const value=top.querySelector('strong'), detail=top.querySelector('small');
+      top.dataset.state=state;
+      top.dataset.tone=state==='CURRENT'&&validCounts(frame)?breadthDirection({up:100*frame.advancing/frame.covered,down:100*frame.declining/frame.covered}):'neutral';
+      value.textContent=state!=='UNAVAILABLE'&&validCounts(frame)?fmt(100*frame.advancing/frame.covered)+'% advancing':'Unavailable';
+      detail.textContent=state!=='UNAVAILABLE'&&validCounts(frame)?frame.covered+'/'+frame.eligible+' covered · '+(state==='STALE'?'STALE':stock.status):'No verified breadth';
+    }
     source.textContent=state==='UNAVAILABLE'?'Bybit stock source unavailable':'Bybit stock perpetuals · '+date(stock.source_at)+' · '+state;
     total.textContent='Unavailable';coverage.hidden=true;frames.replaceChildren();summary.replaceChildren();
     condition.dataset.tone='neutral';title.textContent='BYBIT-LISTED EQUITY SUBSET';

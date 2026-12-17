@@ -43,3 +43,53 @@
 @media(max-width: 720px) {
   #market-panels #stock-breadth-host #stock-tickers { grid-template-columns: minmax(0,1fr); }
 }
+
+
+/* Stocks follows the compact market overview layout. */
+[data-layout="stocks"] .market-heading {
+  border: 0;
+  padding: 0;
+  margin: 0 0 10px;
+}
+[data-layout="stocks"] .market-heading > div { display: none; }
+[data-layout="stocks"] #market-status { margin: 0; color: #a6bdd2; font-size: .85rem; }
+[data-layout="stocks"] #market-refresh { min-height: 34px; padding: 5px 10px; font-size: .85rem; }
+[data-layout="stocks"] .market-panels:not([hidden]) { grid-template-columns: minmax(0,1fr); }
+[data-layout="stocks"] #market-panels > * { grid-column: 1 / -1; min-width: 0; }
+[data-layout="stocks"] .stock-breadth-host { --coin-accent: #6fe6f680; }
+[data-layout="stocks"] #market-panels #stock-breadth-host #stock-tickers {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  margin-bottom: 12px;
+}
+[data-layout="stocks"] #stock-tickers .stock-breadth-card {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-content: center;
+  gap: 4px;
+  padding: 14px 18px;
+}
+[data-layout="stocks"] #stock-tickers .stock-breadth-card > * { grid-column: 1; margin: 0; overflow-wrap: anywhere; }
+[data-layout="stocks"] #stock-tickers .stock-breadth-card h3 { font-size: 16px; }
+[data-layout="stocks"] #stock-tickers .stock-breadth-card strong { color: var(--market-cyan); font-size: clamp(1rem,2vw,1.5rem); }
+[data-layout="stocks"] #home-market-pulse { width: 100%; min-width: 0; }
+[data-layout="stocks"] .home-pulse-frame:has(> p) { padding: 8px 12px; min-height: 0; }
+[data-layout="stocks"] .home-pulse-frame > p { margin: 4px 0 0; font-size: .8rem; }
+@media(max-width: 700px) {
+  [data-layout="stocks"] #market-panels #stock-breadth-host #stock-tickers { grid-template-columns: minmax(0,1fr); }
+}
+
+[data-layout="stocks"] .market-heading { justify-content: flex-end; }
+[data-layout="stocks"] #market-status { margin-bottom: 10px; }
+[data-layout="stocks"] #market-panels > .market-panel:has(#market-snapshot) { order: 10; }
+
+.market-control-row { display: contents; }
+[data-layout="stocks"] .market-control-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+[data-layout="stocks"] .market-control-row :is(.market-heading,#market-status) { margin: 0; }
+[data-layout="stocks"] .market-heading { order: 1; }
+
+.stocks-performance-title { display: none; }
+[data-layout="stocks"] .stocks-performance-title { display: inline; }
+[data-layout="stocks"] .other-performance-title { display: none; }
+@media(max-width: 700px) {
+  [data-layout="stocks"] .home-pulse-frames:has(.home-pulse-frame > p) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+}

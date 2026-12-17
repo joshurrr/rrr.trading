@@ -20,21 +20,23 @@
   <link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261128.home-asset-navigation">
   <link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news">
   <script src="/homepage-redesign-dashboard.js?v=20261217.stocks" defer></script>
-  <script src="/market-dashboard.js?v=20261217.stocks" defer></script>
-<link rel="stylesheet" href="/market-explorer.css?v=20261217.stocks">
+  <script src="/market-dashboard.js?v=20261218.layout" defer></script>
+<link rel="stylesheet" href="/market-explorer.css?v=20261218.layout">
 <link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261217.breadth3">
-<script src="/stock-breadth-panel.js?v=20261217.stocks" defer></script>
+<script src="/stock-breadth-panel.js?v=20261218.layout" defer></script>
 </head>
 <body data-page="market-dashboard">
   <div data-site-header data-banner-calendar></div>
   <main id="main" class="shell market-dashboard">
     <nav id="market-tabs" class="market-tabs" aria-label="Market categories"></nav>
+    <div class="market-control-row">
     <header class="market-heading">
       <div><p class="market-eyebrow">Market dashboard</p><h1 id="market-title">Markets</h1>
         <p id="market-description">Select an available market.</p></div>
       <button id="market-refresh" type="button">Refresh observations</button>
     </header>
     <p id="market-status" role="status" aria-live="polite">Loading market observations.</p>
+    </div>
     <div id="market-panels" class="market-panels" hidden>
       <section class="market-panel">
         <h2>Market snapshot</h2><p id="market-source"></p>
@@ -76,7 +78,7 @@
         <h2>Breadth and momentum</h2><p id="market-breadth">Unavailable</p>
       </section>
       <section class="market-panel">
-        <h2>Trading performance and positions</h2>
+        <h2><span class="other-performance-title">Trading performance and positions</span><span class="stocks-performance-title">Trading Performance</span></h2>
         <p id="market-account">Account-wide exposure unavailable.</p>
         <p id="market-performance">Live performance unavailable.</p>
         <ul id="market-positions"></ul>

@@ -17,6 +17,8 @@
     return;
   }
   document.body.dataset.market = market.id;
+  const stocksLayout = market.id === 'equities' && market.section === 'stocks';
+  if (stocksLayout) document.body.dataset.layout = 'stocks';
   const section = market.sections.find(s => s.id === market.section);
   $('title').textContent = market.label + (section && section.id !== 'stocks' ? ' · ' + section.label : '');
   const tabs = $('tabs');
@@ -72,6 +74,7 @@
     window.MarketExplorer?.render($('embedded-explorer'), catalogue, assets, market.id, market.section);
     $('status').textContent = catalogue ? (fresh ? catalogue.status + ' catalogue' : 'STALE catalogue')
       + ' · Source ' + time(catalogue.source_at) : 'Market catalogue unavailable.';
+    if (stocksLayout) $('status').textContent = catalogue ? time(catalogue.source_at) + ' · ' + (fresh ? catalogue.status : 'STALE') + ' · Bybit observations' : 'Timestamp unavailable · Market catalogue unavailable';
     $('source').textContent = catalogue
       ? 'Bybit USDT linear perpetual catalogue · ' + assets.length + ' matching instruments'
         + (catalogue.status === 'PARTIAL' ? ' · Partial coverage' : '') + (!fresh ? ' · Last known values' : '')
