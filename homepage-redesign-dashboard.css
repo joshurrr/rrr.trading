@@ -7,9 +7,9 @@
   --market-cyan: #6fe6f6;
   min-width: 0;
   padding: 6px 24px 16px;
-  border-top: 1px solid var(--home-panel-divider);
   background: linear-gradient(160deg,#081824,#07111b 65%);
 }
+.stock-breadth-host > .home-market-strip { border-top: 1px solid var(--home-panel-divider); }
 :is(#home #v4-overview,.stock-breadth-host) #home-market-updated {
   display: block;
   margin-bottom: 6px;
