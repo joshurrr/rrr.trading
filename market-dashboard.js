@@ -95,20 +95,11 @@
         + changes.filter(v => v < 0).length + ' falling / ' + changes.filter(v => v === 0).length
         + ' unchanged · ' + changes.length + ' of ' + assets.length + ' catalogue instruments with 24h change'
       : 'Breadth unavailable.';
-    const stockPanel = $('stock-breadth');
-    if (stockPanel && market.id === 'equities' && market.section === 'stocks') {
-      stockPanel.hidden = false;
-      const stock = live?.overview?.stock_breadth, frame = stock?.frames?.['24h'];
-      const now = Date.now(), source = stamp(stock?.source_at), observed = stamp(stock?.observed_at), expiry = stamp(stock?.expires_at);
-      const valid = stock?.version === 'bybit-stock-breadth-v1' && stock.universe === 'bybit_listed_equity_perpetual_subset'
-        && ['AVAILABLE','PARTIAL','STALE'].includes(stock.status) && source <= observed && observed <= now + 30000
-        && expiry > source && frame && ['eligible','covered','advancing','declining','unchanged'].every(k=>Number.isInteger(frame[k]) && frame[k]>=0)
-        && frame.covered>0 && frame.covered<=frame.eligible && frame.advancing+frame.declining+frame.unchanged===frame.covered;
-      stockPanel.textContent = valid
-        ? (stock.status==='STALE'||now>=expiry?'STALE · ':'')+'Bybit stock perpetuals · 24h · '+frame.advancing+' advancing / '
-          +frame.declining+' declining / '+frame.unchanged+' unchanged · '+frame.covered+'/'+frame.eligible+' covered · US session '
-          +(stock.session?.state||'UNKNOWN')+' · Source '+time(stock.source_at)
-        : 'Bybit stock breadth unavailable.';
+    const stockHost = $('stock-breadth-host');
+    if (stockHost && market.id === 'equities') {
+      stockHost.hidden = false;
+      $('generic-breadth').hidden = true;
+      window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
     }
     const select = $('news-asset'), previous = newsAsset;
     select.replaceChildren(new Option('Select an asset', ''));
@@ -231,6 +222,7 @@
     if (document.hidden) return;
     if (catalogue && !current(catalogue)) { renderMarket(); renderLive(); }
     else if (live) renderLive();
+    if (market.id === 'equities') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now());
   }, 10000);
   setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => {

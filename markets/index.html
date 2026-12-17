@@ -19,8 +19,10 @@
   <script src="/homepage-analysis-modal.js?v=20261128.home-asset-navigation" defer></script>
   <link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261128.home-asset-navigation">
   <link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news">
-  <script src="/market-dashboard.js?v=20261217.f1b" defer></script>
-<link rel="stylesheet" href="/market-explorer.css?v=20261217.f1">
+  <script src="/market-dashboard.js?v=20261217.breadth3" defer></script>
+<link rel="stylesheet" href="/market-explorer.css?v=20261217.breadth3">
+<link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261217.breadth3">
+<script src="/stock-breadth-panel.js?v=20261217.f1" defer></script>
 </head>
 <body data-page="market-dashboard">
   <div data-site-header data-banner-calendar></div>
@@ -38,7 +40,36 @@
         <div id="market-snapshot" class="market-snapshot"></div>
         <a id="market-explorer" href="/asset-explorer/">Open Asset Explorer</a>
       </section>
-      <section class="market-panel">
+      <div id="stock-breadth-host" class="stock-breadth-host" hidden><section id="home-market-pulse" aria-labelledby="home-pulse-title">
+<div class="home-breadth-panel">
+  <div class="home-pulse-header">
+    <div class="home-pulse-brand">
+      <svg class="home-market-icon" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M7 24V18M16 24V11M25 24V5" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
+      <div><h3 id="home-pulse-title" class="home-section-heading">Breadth and Momentum</h3><small id="home-pulse-source">Intraday source unavailable</small></div>
+    </div>
+    <div class="home-pulse-daily">
+      <h4 id="home-pulse-daily-title">24h Crypto Breadth</h4>
+      <strong id="home-pulse-daily">Unavailable</strong>
+      <small id="home-pulse-coverage" hidden></small>
+    </div>
+    <div id="home-pulse-condition" class="home-pulse-condition" data-tone="neutral">
+      <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="home-pulse-direction" d="M3 17l6-6 4 4 7-8M15 7h5v5"/><path class="home-pulse-mixed" d="M3 15h6l3-6 3 6h6"/></svg>
+      <div>
+        <strong id="home-pulse-condition-title">Breadth unavailable</strong>
+        <p id="home-pulse-condition-note">Waiting for current breadth readings.</p>
+      </div>
+    </div>
+  </div>
+  <div class="home-pulse-body">
+    <div id="home-pulse-frames" class="home-pulse-frames" aria-label="Intraday breadth by timeframe"></div>
+    <div class="home-pulse-summary">
+      <h4>Breadth Summary</h4>
+      <ul id="home-pulse-summary"></ul>
+    </div>
+  </div>
+  </div>
+</section></div>
+            <section class="market-panel" id="generic-breadth">
         <h2>Breadth and momentum</h2><p id="market-breadth">Unavailable</p><p id="market-stock-breadth" hidden></p>
       </section>
       <section class="market-panel">

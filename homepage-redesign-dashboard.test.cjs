@@ -107,10 +107,17 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
    Object.assign(data.overview.breadth.values,{rising_24h_pct:50,falling_24h_pct:50});emit();
    assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION');assert.equal(tone(),'mixed');
    data.overview.stock_breadth={...observed,version:'bybit-stock-breadth-v1',universe:'bybit_listed_equity_perpetual_subset',status:'PARTIAL',frames:{'24h':{eligible:10,covered:8,advancing:1,declining:7,unchanged:0}}};
-   emit();nodes.get('home-breadth-stock').click();assert.equal(title(),'Bearish stock perpetuals');assert.equal(tone(),'negative');
-   data.overview.stock_breadth.status='STALE';emit();assert.equal(title(),'Stock breadth stale');assert.equal(tone(),'neutral');
-   delete data.overview.stock_breadth;emit();assert.equal(title(),'Stock breadth stale');assert.equal(tone(),'neutral');
-   nodes.get('home-breadth-crypto').click();assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION');
+   emit();assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION','stock evidence cannot override crypto');
+   const stockNodes=new Map([...nodes.keys()].map(id=>[id,new Element()]));
+   const stockWindow={};
+   vm.runInNewContext(fs.readFileSync('stock-breadth-panel.js','utf8'),{
+     window:stockWindow,document:{getElementById:id=>stockNodes.get(id),createElement:()=>new Element(),createTextNode:text=>({textContent:text})},Intl,Date
+   });
+   stockWindow.StockBreadthPanel.render(data.overview.stock_breadth,Date.now());
+   assert.equal(stockNodes.get('home-pulse-condition-title').textContent,'Bearish stock perpetuals');
+   data.overview.stock_breadth.status='STALE';
+   stockWindow.StockBreadthPanel.render(data.overview.stock_breadth,Date.now());
+   assert.equal(stockNodes.get('home-pulse-condition-title').textContent,'Stock breadth stale');
    delete data.overview.sampled_breadth;delete data.overview.breadth;emit();
    assert.equal(title(),'MIXED MARKET - NO CLEAR DIRECTION','failed refresh retains original snapshot');
  }

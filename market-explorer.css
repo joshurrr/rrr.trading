@@ -18,3 +18,5 @@
 @media(max-width:420px){#home #v4-overview .home-market-strip .home-market-cards{grid-template-columns:minmax(0,1fr)}}
 
 .crypto-dashboard-title{max-width:1200px;margin:18px auto 0;color:#6deaff;font-size:1.5rem}
+
+.stock-breadth-host { grid-column: 1 / -1; min-width: 0; }
