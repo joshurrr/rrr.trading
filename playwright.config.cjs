@@ -19,7 +19,7 @@ module.exports = defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'node tools/playwright-static-server.cjs',
+    command: `node "${require('node:path').join(__dirname, 'tools/playwright-static-server.cjs')}"`,
     url: `http://127.0.0.1:${testPort}`,
     reuseExistingServer: !process.env.CI,
     timeout: 10_000,

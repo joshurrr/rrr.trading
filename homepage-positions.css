@@ -186,6 +186,7 @@
 #home .home-terminal-events time { color:#66ddf3; font-variant-numeric:tabular-nums; }
 #home .home-terminal-category { color:#78deee; font-size:10px; font-weight:700; padding-top:1px; }
 #home .home-terminal-events [data-category="MARKET"] .home-terminal-category { color:#66ddf3; }
+#home .home-terminal-events [data-category="REVIEW"] .home-terminal-category { color:#e5a6e8; }
 #home .home-terminal-events [data-category="POSITION"] .home-terminal-category { color:#96baff; }
 #home .home-terminal-events [data-category="RISK"] .home-terminal-category { color:#73e3b9; }
 #home .home-terminal-events [data-category="STATUS"] .home-terminal-category { color:#f0c778; }
@@ -203,7 +204,8 @@
 @keyframes home-terminal-pulse { 50% { opacity:.32; } }
 @keyframes home-terminal-radar-sweep { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:no-preference) {
-  #home .home-research-terminal[data-state="LIVE"][data-phase="RESEARCHING"] .home-terminal-radar-sweep { animation:home-terminal-radar-sweep 2s linear infinite; }
+  #home .home-research-terminal[data-state="LIVE"] .home-terminal-radar-sweep { animation:home-terminal-radar-sweep 4s linear infinite; }
+  #home .home-research-terminal[data-state="LIVE"]:is([data-phase="RESEARCHING"],[data-phase="REVIEWING"]) .home-terminal-radar-sweep { animation-duration:2s; }
 }
 @media (prefers-reduced-motion:reduce) {
   #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before { animation:none; }
@@ -256,3 +258,6 @@
 #home #v4-overview #home-demo-positions .home-chart-label.stop dd { color:#ff557b; }
 #home #v4-overview #home-demo-positions .home-chart-note { color:var(--muted); font-size:10px; line-height:1.4; }
 #home #v4-overview #home-demo-positions .home-position-sort { color:var(--position-label); }
+
+#home .home-terminal-logo { flex-shrink:0; }
+#home #v4-overview .home-terminal-header h3 { font-size:clamp(16px,10cqi,22px); overflow-wrap:normal; }

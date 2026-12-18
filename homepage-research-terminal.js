@@ -12,7 +12,7 @@
   const heading = terminal.querySelector('#home-terminal-title');
   const note = terminal.querySelector('.home-terminal-note');
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
-    'MARKET', 'POSITION', 'RISK', 'STATUS']);
+    'MARKET', 'POSITION', 'REVIEW', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
   const aliases = new Map([
     ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
@@ -48,6 +48,8 @@
   let retryDelay = defaultPollInterval;
   let pollTimer, statusTimer, scrollbarTimer, request;
   let following = true;
+  let feedTimer, lastPaint = 0;
+  const important = row => ['REVIEW', 'RISK', 'TRADE', 'APPROVED', 'REJECTED', 'STATUS'].includes(row.category);
 
   const windowKey = row => Math.floor(timestamp(row.at) / 900000);
   const latest = rows => rows.reduce((a, b) => timestamp(a.at) >= timestamp(b.at) ? a : b);
@@ -78,8 +80,8 @@
         bucket(windows, win).push(row); continue;
       }
       if ((row.category === 'ANALYSIS' && /Market context/.test(msg)) ||
-          (row.category === 'MARKET' && /breadth/i.test(msg))) {
-        const key = JSON.stringify([row.category,msg]);
+          (row.category === 'MARKET' && /^\d+m Bybit breadth:/i.test(msg))) {
+        const key = JSON.stringify([row.category, win]);
         breadth.set(key,row); continue;
       }
       if (row.category === 'STATUS' && /partial coverage|unavailable|failed|expired|interruption|resumed/i.test(msg)) {
@@ -116,7 +118,7 @@
       const ranks = [...rankRows.values()].sort((a,b)=>a.rank-b.rank);
       const rankItems=items.filter(r=>r.category==='RANK');
       if (ranks.length) retain('rank:'+win, derived('rank:'+win,rankItems,'RANK',
-        'Top opportunities: '+ranks.slice(0,5).map(r=>'#'+r.rank+' '+r.name+(r.side?' '+r.side:'')+(r.score?' · opportunity score '+r.score:'')).join(' · ')+'.').row);
+        'Top opportunities: '+ranks.slice(0,3).map(r=>'#'+r.rank+' '+r.name+(r.side?' '+r.side:'')+(r.score?' · opportunity score '+r.score:'')).join(' · ')+'.').row);
       else for (const row of rankItems) retain(JSON.stringify([row.at,row.category,row.message]),row);
       const assessments=items.filter(r=>r.category==='AI' && /Worker ran \d+ entry assessments?/.test(r.message));
       if (assessments.length) retain('assessments:'+win,derived('assessments:'+win,assessments,'AI',latest(assessments).message).row);
@@ -132,7 +134,11 @@
         noTradeByAsset.set(r.message.match(/^([A-Z0-9]{1,30}USDT):/)?.[1] || r.message,r);
       }
       const noTrade = [...noTradeByAsset.values()];
-      if (noTrade.length) {
+      if (noTrade.length === 1) {
+        const row = noTrade[0];
+        retain('no-trade:'+win, {...row, category:'REJECTED',
+          message:row.message.replace(/\. Confidence: (high|moderate|low)\./i, ' · $1 confidence.')});
+      } else if (noTrade.length) {
         const confidence = {high:0,moderate:0,low:0};
         for (const row of noTrade) { const c=row.message.match(/Confidence: (high|moderate|low)/i)?.[1]?.toLowerCase(); if(c) confidence[c]++; }
         const distribution=Object.entries(confidence).filter(([,n])=>n).map(([c,n])=>c+' '+n).join(', ');
@@ -156,7 +162,7 @@
       const counts = items.map(r=>r.message.match(/(?:for|across|on) (\d+) instruments?/i)?.[1]).filter(Boolean).map(Number);
       const count = instruments.length || Math.max(0,...counts);
       retain('technical:'+at,derived('technical:'+at,items,'ANALYSIS',
-        'Technical research batch completed: '+(count||'multiple')+' instrument'+(count===1?'':'s')+'; '+[...new Set(items.map(r=>r.message.split(' · ')[0].replace(/\.$/,'')))].join(', ')+'.').row);
+        'Technical evidence: '+(count||'multiple')+' instrument'+(count===1?'':'s')+' · '+[...new Set(items.map(r=>/EMA|RSI/.test(r.message)?'indicators':/swing/.test(r.message)?'levels':/momentum/.test(r.message)?'momentum':/volatility|ATR/.test(r.message)?'volatility':/volume/.test(r.message)?'volume':/Timeframe/.test(r.message)?'timeframes':'analysis'))].join(', ')+'.').row);
     }
     for (const row of breadth.values()) retain('breadth:'+row.message,row);
     for (const [key, items] of statuses) {
@@ -172,66 +178,85 @@
     creditBanner.hidden = !exhausted;
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
     const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
-    let label = 'CONNECTING';
-    let message = 'Connecting to research telemetry.';
-    let phase = '';
-    let countdown = '';
-    if (failed || telemetry?.availability === 'UNAVAILABLE') {
-      label = 'UNAVAILABLE';
-      message = failed ? 'Research feed unavailable. Retrying.' : 'Waiting for worker observations.';
-      if (history.size) message += ' Showing last recorded events.';
-    } else if (telemetry) {
-      let delay = Math.min(telemetry.expiresAt - now,
-        ...telemetry.components.map(row => row.expiresAt - now).filter(value => value > 0));
-      if (current) {
-        phase = telemetry.phase;
-        label = exhausted || phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
-        message = telemetry.note;
-        const remaining = telemetry.nextAssessmentAt - now;
-        if (label === 'LIVE' && phase !== 'RESEARCHING' && remaining > 0) {
+    let label = failed || telemetry?.availability === 'UNAVAILABLE' ? 'UNAVAILABLE' : telemetry ? 'STALE' : 'CONNECTING';
+    let title = 'Research activity', detail = '', countdown = '', phase = '';
+    let delay = current ? telemetry.expiresAt - now : Infinity;
+    const worker = telemetry?.components.find(row => row.label === 'Trading worker');
+    if (current) for (const component of telemetry.components) {
+      if (component.expiresAt > now) delay = Math.min(delay, component.expiresAt - now);
+    }
+    if (current) {
+      phase = telemetry.phase;
+      label = exhausted || phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
+      const windows = telemetry.windows;
+      const workerAvailable = windows?.workerAvailable && (!worker || (worker.state === 'CURRENT' && now < worker.expiresAt));
+      const openPositions = windows && now < windows.positionsExpireAt ? windows.openPositions : null;
+      if (windows?.positionsExpireAt > now) delay = Math.min(delay, windows.positionsExpireAt - now);
+      if (windows) {
+        const entry = windows.entry, review = windows.position_review;
+        const live = lane => workerAvailable && lane && ['STARTED', 'RUNNING'].includes(lane.state) &&
+          Number.isFinite(lane.observedAt) && lane.observedAt <= now &&
+          Number.isFinite(lane.activeUntil) && lane.observedAt < lane.activeUntil && now < lane.activeUntil;
+        // A review snapshot with no eligible positions cannot establish active AI work.
+        const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
+        const researching = live(entry) && entry.eligible !== 0;
+        if (reviewing && (!researching || review.observedAt >= entry.observedAt)) {
+          title = 'Reviewing open positions'; phase = 'REVIEWING';
+        } else if (researching) {
+          title = 'Researching next trade'; phase = 'RESEARCHING';
+        } else {
+          const choices = [];
+          if (workerAvailable && !windows.entryPaused && phase !== 'DISABLED' && entry) choices.push([entry.nextAt, 'Next AI trade analysis in']);
+          if (workerAvailable && openPositions > 0 && review) choices.push([review.nextAt, 'Next AI position review in']);
+          const next = choices.filter(([at]) => Number.isFinite(at) && at > now).sort((a,b) => a[0]-b[0])[0];
+          title = openPositions > 0 ? 'Monitoring open positions' : 'Research activity';
+          if (next) {
+            title = next[1];
+            const remaining = next[0] - now, seconds = Math.ceil(remaining / 1000);
+            countdown = String(Math.floor(seconds / 60)).padStart(2,'0') + ':' + String(seconds % 60).padStart(2,'0');
+            delay = Math.min(delay, remaining % 1000 || 1000);
+          }
+        }
+        detail = windows.restriction || '';
+        for (const lane of [entry, review]) {
+          if (Number.isFinite(lane?.nextAt) && lane.nextAt > now) delay = Math.min(delay, lane.nextAt - now);
+          if (lane?.observedAt && live(lane)) delay = Math.min(delay, lane.activeUntil-now);
+        }
+      }
+      if (label !== 'LIVE') detail = [telemetry.note, detail].filter(Boolean).join(' · ');
+      else if (!windows) detail = telemetry.note === 'Research cycle complete.' ? '' : telemetry.note;
+      if (windows && !workerAvailable && phase !== 'DISABLED') {
+        label = 'DEGRADED';
+        detail = [detail, 'Trading worker status unavailable.'].filter(Boolean).join(' · ');
+      }
+      // Older servers expose the entry boundary only. Never infer an active review.
+      if (!windows && phase === 'WAITING' && !/New entries paused|Trading worker unavailable/i.test(telemetry.note)) {
+        const remaining = telemetry.nextEntryAt - now;
+        if (remaining > 0) {
           const seconds = Math.ceil(remaining / 1000);
-          countdown = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+          title = 'Next AI trade analysis in';
+          countdown = String(Math.floor(seconds / 60)).padStart(2,'0') + ':' + String(seconds % 60).padStart(2,'0');
           delay = Math.min(delay, remaining % 1000 || 1000);
         }
-      } else {
-        label = 'STALE';
-        message = telemetry.note || 'Research telemetry is stale.';
-        if (history.size) message += ' Showing last recorded events.';
       }
-      if (current && active()) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
-    }
+    } else if (label === 'STALE') detail = 'Research telemetry is stale. Showing last recorded events.';
+    else if (label === 'UNAVAILABLE') detail = 'Research feed unavailable. Retrying.' + (history.size ? ' Showing last recorded events.' : '');
     terminal.dataset.state = label;
     terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
-    let title = 'Research activity';
-    const messages = message.split(' · ');
-    const includes = text => messages.includes(text);
-    if (current) {
-      if (includes('Trading worker unavailable.')) title = 'Trading worker unavailable';
-      else if (phase === 'DISABLED') title = 'Trading paused';
-      else if (includes('New entries paused because all position slots are occupied or reserved.')) title = 'Position capacity reached';
-      else if (includes('New entries paused while no verified collateral is available.')) title = 'Awaiting available capital';
-      else if (phase === 'RESEARCHING') title = 'Researching next trade';
-      else if (countdown) title = 'Next AI analysis in';
-    }
-    if (title === 'Next AI analysis in') {
+    if (countdown) {
       let digits = heading.querySelector('.home-terminal-countdown');
-      if (!digits) {
+      if (!digits || heading.firstChild?.textContent !== title + ' ') {
         digits = document.createElement('span');
         digits.className = 'home-terminal-countdown';
         heading.replaceChildren(document.createTextNode(title + ' '), digits);
       }
       digits.textContent = countdown;
-    } else if (heading.textContent !== title) {
-      heading.textContent = title;
-    }
-
-    const routine = ['Connecting to research telemetry.', 'Research cycle complete.',
-      'Research window in progress.', 'Waiting for new research activity.'];
-    const detail = present(messages.filter(part => !routine.includes(part) &&
-      !(title === 'Trading worker unavailable' && part === 'Trading worker unavailable.')).join(' · '));
+    } else if (heading.textContent !== title) heading.textContent = title;
+    detail = present(detail);
     if (note.textContent !== detail) note.textContent = detail;
     note.hidden = !detail;
+    if (current && active() && Number.isFinite(delay)) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
   }
 
   function makeLine(row) {
@@ -323,16 +348,9 @@
       viewport.scrollTop = top + anchor.offsetTop - offset;
     }
     if (created.length && active() && !reducedMotion.matches) {
-      const newest = list.firstElementChild;
-      if (following && created.includes(newest)) {
-        list.animate([{transform: 'translateY(-' + newest.offsetHeight + 'px)'}, {transform: 'none'}],
-          {duration: 220, easing: 'ease-out'});
-      }
       for (const node of created) {
-        node.querySelector('.home-terminal-content').animate([
-          {clipPath: 'inset(0 100% 0 0)', opacity: 0.45},
-          {clipPath: 'inset(0 0 0 0)', opacity: 1},
-        ], {duration: 220, easing: 'steps(12, end)'});
+        node.querySelector('.home-terminal-content').animate([{opacity:0.65},{opacity:1}],
+          {duration:180, easing:'ease-out'});
       }
     }
   }
@@ -343,12 +361,13 @@
     const newest = timestamp([...previous.values()].at(-1)?.at);
     for (const row of rows) {
       const at = timestamp(row?.at);
-      const category = aliases.get(row?.category) ?? row?.category;
+      let category = aliases.get(row?.category) ?? row?.category;
+      if (category === 'POSITION' && /^[A-Z0-9]{1,30}USDT: AI position review recorded (HOLD|PROTECT|REDUCE|EXIT)\.$/.test(row.message || '')) category = 'REVIEW';
       if (!categories.has(category) || !Number.isFinite(at) || at > servedAt ||
           typeof row.message !== 'string' || !row.message.trim() || row.message.length > 180 ||
           routinePositionEvent(category, row.message)) continue;
       if (row.category === 'SOL' && row.message.startsWith('No SOL entry assessments')) continue;
-      const message = present(row.message);
+      const message = present(category === 'REVIEW' ? row.message.replace('AI position review recorded ', 'AI recommended ') : row.message);
       const key = JSON.stringify([at, category, message]);
       if (!previous.has(key)) additions.set(key, {at: row.at, category, message, completed: row.completed === true});
     }
@@ -357,7 +376,17 @@
     if (history.size === previous.size && [...history.keys()].every(key => previous.has(key))) return;
 
     // Reconcile the projection once so an immediate paint cannot consume new rows.
-    paint(animate ? (Number.isFinite(newest) ? newest : -Infinity) : Infinity);
+    const repaint = () => {
+      feedTimer = null;
+      lastPaint = performance.now();
+      paint(animate ? (Number.isFinite(newest) ? newest : -Infinity) : Infinity);
+    };
+    if (!animate || [...additions.values()].some(important) || performance.now() - lastPaint >= 5000) {
+      clearTimeout(feedTimer);
+      repaint();
+    } else if (!feedTimer) {
+      feedTimer = setTimeout(repaint, Math.max(1, 5000 - (performance.now() - lastPaint)));
+    }
     if (persist) {
       try { localStorage.setItem(storageKey, JSON.stringify([...history.values()])); } catch {}
     }
@@ -369,6 +398,22 @@
       const rows = raw && raw.length <= 40000 ? JSON.parse(raw) : null;
       if (Array.isArray(rows) && rows.length <= maxEvents) recordEvents(rows, Date.now(), false, false);
     } catch {}
+  }
+
+  function parseWindows(raw) {
+    if (!raw || !raw.entry || !raw.position_review) return null;
+    const lane = value => ({
+      state: ['STARTED','RUNNING','COMPLETED','PARTIAL','NO_ELIGIBLE_WORK','WAITING','UNAVAILABLE',
+        'BLOCKED','FAILED','MISSED','DISABLED','ALLOWANCE_REACHED','DEADLINE_EXHAUSTED'].includes(value.state) ? value.state : 'UNAVAILABLE',
+      nextAt: timestamp(value.next_scheduled_at), observedAt: timestamp(value.observed_at),
+      activeUntil: timestamp(value.active_until),
+      eligible: Number.isInteger(value.eligible) && value.eligible >= 0 ? value.eligible : null
+    });
+    return {entry:lane(raw.entry), position_review:lane(raw.position_review),
+      positionsExpireAt: timestamp(raw.positions_expires_at),
+      openPositions: Number.isInteger(raw.open_positions) && raw.open_positions >= 0 ? raw.open_positions : null,
+      entryPaused: raw.entry_paused === true, workerAvailable: raw.worker_available === true,
+      restriction: typeof raw.entry_restriction === 'string' ? raw.entry_restriction.slice(0,160) : ''};
   }
 
   async function refresh() {
@@ -397,7 +442,7 @@
       telemetry = {availability: data.availability, servedAt, expiresAt, receivedAt: performance.now(), components,
         phase: phases.has(data.phase) ? data.phase : '',
         creditBalanceExhausted: data.sol_credit_balance_exhausted === true,
-        nextAssessmentAt: timestamp(data.next_assessment_at),
+        windows: parseWindows(data.assessment_windows), nextEntryAt: timestamp(data.next_assessment_at),
         note: typeof data.note === 'string' ? data.note.slice(0, 220) : 'Waiting for new worker activity.'};
       failed = false;
       const interval = data.poll_interval_seconds;
@@ -427,6 +472,9 @@
       refresh();
     } else {
       clearTimeout(statusTimer);
+      clearTimeout(feedTimer);
+      feedTimer = null;
+      paint();
       request?.abort();
     }
   }

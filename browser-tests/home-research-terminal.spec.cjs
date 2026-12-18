@@ -5,7 +5,9 @@ const endpoint = 'https://v4.rrr.trading/v4/live/research-activity';
 const iso = offset => new Date(Date.now() + offset).toISOString();
 const position = (symbol, index) => ({
   id: 'test-position-' + index, symbol: symbol + 'USDT', position_type: 'BYBIT_LIVE',
-  exchange: 'bybit', side: 'LONG', availability: 'AVAILABLE', quantity: '2',
+  exchange: 'bybit', instrument_type:'linear_perpetual',
+  identity:{exchange:'bybit',instrument_type:'linear_perpetual',instrument_id:symbol+'USDT'},
+  side: 'LONG', availability: 'AVAILABLE', quantity: '2',
   entry_price: '100', current_mark: '102', unrealized_pnl: '4', leverage: '2',
   entered_at: iso(-3600000), mark_observed_at: iso(-1000), mark_expires_at: iso(600000),
   financials: { position_notional_usdt: '204', margin_used_usdt: '102', estimated_net_pnl_usdt: 4 },
@@ -13,11 +15,25 @@ const position = (symbol, index) => ({
 });
 
 function activity(overrides = {}) {
-  return {
+  const result = {
     version: 'live-research-activity-v1', mode: 'bybit_live', read_only: true,
     availability: 'CURRENT', served_at: iso(0), expires_at: iso(300000), next_assessment_at: iso(180000),
-    phase: 'WAITING', note: 'Research cycle complete.', events: [], ...overrides,
+    phase: 'WAITING', note: 'Research cycle complete.', events: [],
+    assessment_windows: {worker_available: true, open_positions: 0, entry_paused: false,
+      entry: {state: overrides.phase === 'RESEARCHING' ? 'STARTED' : 'WAITING',
+        observed_at: iso(0), next_scheduled_at: iso(180000)},
+      position_review: {state:'WAITING', next_scheduled_at:iso(240000)}},
+    ...overrides,
   };
+  if (result.assessment_windows && !result.assessment_windows.positions_expires_at) {
+    result.assessment_windows.positions_expires_at = iso(600000);
+  }
+  for (const lane of Object.values(result.assessment_windows || {})) {
+    if (lane && ['STARTED','RUNNING'].includes(lane.state) && lane.observed_at && !lane.active_until) {
+      lane.active_until = new Date(Math.floor(Date.parse(lane.observed_at)/300000)*300000+300000).toISOString();
+    }
+  }
+  return result;
 }
 
 async function setup(page, count, fetchActivity, configuration = {}) {
@@ -32,6 +48,14 @@ async function setup(page, count, fetchActivity, configuration = {}) {
       terminalRequests.push(route.request().method());
       const result = fetchActivity();
       return typeof result === 'number' ? route.fulfill({ status: result }) : route.fulfill({ json: result });
+    }
+    if (url.href === 'https://v4.rrr.trading/v4/asset-catalogue') {
+      const assets = ['BTC','ETH','SOL','XRP','ONDO','BNB'].map(base=>({symbol:base+'USDT',
+        instrument_id:base+'USDT',exchange:'bybit',instrument_type:'linear_perpetual',
+        exchange_status:'Trading',asset_class:'CRYPTO'}));
+      return route.fulfill({json:{version:'asset-catalogue-read-v1',mode:'bybit_live',read_only:true,
+        source:'BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY',status:'AVAILABLE',source_at:iso(-2000),
+        observed_at:iso(-1000),served_at:iso(0),valid_until:iso(600000),universe_count:assets.length,assets}});
     }
     if (url.href === 'https://v4.rrr.trading/v4/live') {
       return route.fulfill({ json: {
@@ -79,7 +103,7 @@ for (const count of [0, 1, 2, 6]) {
     expect(parseFloat(await terminal.locator('#home-terminal-title').evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(20);
     await expect(terminal.getByRole('status')).toHaveText('LIVE');
     const title = terminal.locator('#home-terminal-title');
-    await expect(title).toContainText('Next AI analysis in');
+    await expect(title).toContainText('Next AI trade analysis in');
     await expect(terminal).not.toContainText('Table talk');
     await expect(terminal.locator('[data-category="AI"] .home-terminal-category')).toHaveText('AI');
     await expect(terminal).toContainText('BTCUSDT was reviewed by AI.');
@@ -87,7 +111,7 @@ for (const count of [0, 1, 2, 6]) {
     await expect(terminal).not.toContainText('entry assessments were recorded');
     await expect(grid.locator(':scope > article:visible').last()).toHaveAttribute('id', 'home-research-terminal');
     const card = await bounds(terminal);
-    if (count === 0) await expect(grid).toContainText('No Open Bybit Positions');
+    if (count === 0) await expect(grid).toContainText('No Open Crypto Positions');
     if (count % 2 === 0) {
       const panel = await bounds(grid);
       near(panel.x + panel.width / 2, card.x + card.width / 2);
@@ -169,7 +193,7 @@ test('the countdown sits in the heading and the activity viewport fills the rema
   const header = terminal.locator('.home-terminal-header');
   const title = terminal.locator('#home-terminal-title');
   const viewport = terminal.getByRole('region');
-  await expect(title).toContainText('Next AI analysis in');
+  await expect(title).toContainText('Next AI trade analysis in');
   const countdown = title.locator('.home-terminal-countdown');
   await expect(countdown).toHaveText(/^\d{2}:\d{2}$/);
   await expect(countdown).toHaveCSS('color', 'rgb(102, 221, 243)');
@@ -199,38 +223,55 @@ test('the countdown sits in the heading and the activity viewport fills the rema
   expect(reducedMotionDotAnimation).toBe('none');
 });
 
-test('the heading follows verified research states and advances the countdown', async ({ page }) => {
+test('the heading follows verified entry and review windows without treating restrictions as a stop', async ({ page }) => {
   await page.clock.install();
-  let phase = 'RESEARCHING';
-  let note = 'Research window in progress.';
-  await setup(page, 0, () => activity({phase, note, poll_interval_seconds:5}));
+  let windows = {worker_available:true, open_positions:2, entry_paused:false,
+    entry:{state:'STARTED', observed_at:iso(0), next_scheduled_at:iso(180000)},
+    position_review:{state:'WAITING', next_scheduled_at:iso(60000)}};
+  let events = [
+    {at:iso(-30000),category:'SCAN',message:'Market discovery evaluated a liquidity pool of 42 instruments.'},
+    {at:iso(-25000),category:'FILTER',message:'Asset screening shortlisted 8 instruments.'},
+    {at:iso(-20000),category:'ANALYSIS',message:'Measured momentum across 8 instruments.'},
+    {at:iso(-15000),category:'AI',message:'BTCUSDT: AI proposed a LONG entry for live validation.'},
+    {at:iso(-10000),category:'REJECTED',message:'ETHUSDT: AI chose NO TRADE.'}
+  ];
+  await setup(page, 2, () => activity({assessment_windows:windows, events, poll_interval_seconds:5}));
   const terminal = page.locator('#home-research-terminal');
-  const title = terminal.getByRole('heading');
-  const countdown = title.locator('.home-terminal-countdown');
+  const title = terminal.locator('#home-terminal-title');
   await expect(title).toHaveText('Researching next trade');
-  await expect(terminal.locator('.home-terminal-note')).toBeHidden();
-
-  phase = 'WAITING';
-  note = 'Research cycle complete.';
-  await page.clock.fastForward(5001);
-  await expect(title).toHaveText(/^Next AI analysis in \d{2}:\d{2}$/);
-  const seconds = text => text.split(':').reduce((total, value) => total * 60 + Number(value), 0);
-  const before = seconds(await countdown.textContent());
-  await page.clock.runFor(1000);
-  expect(seconds(await countdown.textContent())).toBe(before - 1);
-
-  for (const [nextPhase, nextNote, expected] of [
-    ['WAITING', 'Research cycle complete. · New entries paused because all position slots are occupied or reserved.', 'Position capacity reached'],
-    ['WAITING', 'Research cycle complete. · New entries paused while no verified collateral is available.', 'Awaiting available capital'],
-    ['DEGRADED', 'Trading worker unavailable.', 'Trading worker unavailable'],
-    ['DISABLED', 'The trading worker reports that trading is disabled.', 'Trading paused'],
-  ]) {
-    phase = nextPhase;
-    note = nextNote;
-    await page.clock.fastForward(5001);
-    await expect(title).toHaveText(expected);
-    await expect(countdown).toHaveCount(0);
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    await terminal.screenshot({path:'.runtime/research-entry-'+width+'.png'});
   }
+  windows = {...windows, entry:{...windows.entry,state:'COMPLETED'}};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText(/^Next AI position review in \d{2}:\d{2}$/);
+  const digits = title.locator('.home-terminal-countdown');
+  const seconds = text => text.split(':').reduce((total,value)=>total*60+Number(value),0);
+  const before = seconds(await digits.textContent());
+  await page.clock.runFor(1000);
+  expect(seconds(await digits.textContent())).toBe(before-1);
+  events = [
+    {at:iso(-25000),category:'REVIEW',message:'BTCUSDT: AI recommended HOLD.',completed:true},
+    {at:iso(-20000),category:'REVIEW',message:'ETHUSDT: AI recommended PROTECT.',completed:true},
+    {at:iso(-15000),category:'RISK',message:'ETHUSDT: Protective stop verification passed.'},
+    {at:iso(-10000),category:'REVIEW',message:'Position review completed. 2/2 decisions recorded.'}
+  ];
+  windows = {...windows,entry_paused:true,entry_restriction:'New entries are paused.',
+    position_review:{state:'RUNNING',eligible:2,observed_at:iso(0),next_scheduled_at:iso(240000)}};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText('Reviewing open positions');
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    await terminal.screenshot({path:'.runtime/research-review-'+width+'.png'});
+  }
+  await expect(terminal.locator('.home-terminal-note')).toContainText('New entries are paused.');
+  windows = {...windows,position_review:{...windows.position_review,state:'COMPLETED'}};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText(/^Next AI position review in \d{2}:\d{2}$/);
+  windows = {...windows,open_positions:0};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText('Research activity');
 });
 
 test('terminal filters routine Bybit price coverage pulses', async ({ page }) => {
@@ -321,10 +362,10 @@ test('summary aggregates research, preserves safety events and retains the raw a
   await expect(discoveryRows.filter({hasText:'evaluated 12 instruments; shortlisted 3'})).toHaveCount(1);
   await expect(discoveryRows.filter({hasText:'evaluated 40 instruments; shortlisted 9'})).toHaveCount(1);
   await expect(terminal).toContainText('Discovery and liquidity screening evaluated 40 instruments; shortlisted 9.');
-  await expect(terminal).toContainText('Top opportunities: #1 BTCUSDT LONG · opportunity score 90 · #2 ETHUSDT SHORT · opportunity score 89 · #3 XRPUSDT LONG · opportunity score 88 · #4 ADAUSDT SHORT · opportunity score 87 · #5 SOLUSDT LONG · opportunity score 86.');
+  await expect(terminal).toContainText('Top opportunities: #1 BTCUSDT LONG · opportunity score 90 · #2 ETHUSDT SHORT · opportunity score 89 · #3 XRPUSDT LONG · opportunity score 88.');
   await expect(terminal).not.toContainText('#6 LINKUSDT');
-  await expect(terminal).toContainText('Technical research batch completed: 6 instruments; Calculated EMA, RSI and ATR across 6 instruments, Measured momentum across 6 instruments.');
-  await expect(terminal).toContainText('Technical research batch completed: 4 instruments; Evaluated relative volume across 4 instruments.');
+  await expect(terminal).toContainText('Technical evidence: 6 instruments · indicators, momentum.');
+  await expect(terminal).toContainText('Technical evidence: 4 instruments · volume.');
   await expect(terminal).toContainText('Potential breakout references are not confirmed signals.');
   await expect(terminal).toContainText('Excluded 2 candidates because required evidence was unavailable: ADAUSDT, LINKUSDT.');
   await expect(terminal).toContainText('2 NO TRADE assessments summarized; confidence: moderate 1, low 1.');
@@ -341,7 +382,7 @@ test('summary aggregates research, preserves safety events and retains the raw a
 
   reply=activity({events,note:'Replay received.'});
   await page.clock.fastForward(15001);
-  await expect(terminal.locator('.home-terminal-note')).toContainText('Replay received');
+  await expect(terminal.getByRole('status')).toHaveText('LIVE');
   await expect(protectionRows).toHaveCount(1);
   await expect(protectionRows).toContainText('(repeated 3 times).');
 
@@ -386,7 +427,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
     return { text: row.textContent, offset: row.offsetTop - node.scrollTop };
   });
   await expect(status).toHaveText('LIVE');
-  await expect(terminal).toContainText(/Next AI analysis in 0[23]:\d{2}/);
+  await expect(terminal).toContainText(/Next AI trade analysis in 0[23]:\d{2}/);
   await expect(entries).toHaveCount(19);
   await expect(terminal).toContainText(html);
   await expect(terminal.locator('img')).toHaveCount(0);
@@ -588,4 +629,33 @@ test('terminal restores the latest 100 rows across an outage and a browser refre
   await expect(entries.last()).toContainText('fixture 3.');
   await expect(entries.first()).toContainText('fixture 102.');
   expect(errors).toEqual([]);
+});
+
+
+test('delayed, skipped, overlapping and stale windows remain evidence based', async ({page}) => {
+  await page.clock.install();
+  let windows = {worker_available:true,open_positions:3,entry_paused:false,
+    entry:{state:'WAITING',next_scheduled_at:iso(120000)},
+    position_review:{state:'MISSED',observed_at:iso(-1000),next_scheduled_at:iso(180000)}};
+  let expires = iso(300000);
+  await setup(page,3,()=>activity({assessment_windows:windows,expires_at:expires,poll_interval_seconds:5}));
+  const terminal=page.locator('#home-research-terminal');
+  const title=terminal.locator('#home-terminal-title');
+  await expect(title).toHaveText(/^Next AI trade analysis in \d{2}:\d{2}$/);
+  windows={...windows,entry:{...windows.entry,state:'STARTED',observed_at:iso(-2000)},
+    position_review:{...windows.position_review,state:'RUNNING',eligible:3,observed_at:iso(-1000)}};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText('Reviewing open positions');
+  windows={...windows,entry:{...windows.entry,state:'BLOCKED'},
+    position_review:{...windows.position_review,state:'PARTIAL'}};
+  await page.clock.fastForward(5001);
+  await expect(title).toHaveText(/^Next AI trade analysis in \d{2}:\d{2}$/);
+  windows={...windows,worker_available:false};
+  expires=iso(1500);
+  await page.clock.fastForward(5001);
+  await expect(terminal.locator('.home-terminal-status')).toHaveText('DEGRADED');
+  await expect(title).toHaveText('Monitoring open positions');
+  await page.clock.fastForward(2000);
+  await expect(terminal.locator('.home-terminal-status')).toHaveText('STALE');
+  await expect(title).toHaveText('Research activity');
 });
