@@ -35,6 +35,38 @@
   let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
   let chartGradientSequence=0;
+  let catalogue=null, cataloguePending=false;
+  const marketId=root.dataset.market||'crypto', section=marketId==='stocks'?'stocks':undefined;
+  const catalogueCurrent=()=>catalogue && catalogue.status!=='STALE' &&
+    stamp(catalogue.source_at)<=stamp(catalogue.observed_at) &&
+    stamp(catalogue.observed_at)<=Date.now()+30000 && stamp(catalogue.valid_until)>Date.now();
+  const validCatalogue=c=>c?.version==='asset-catalogue-read-v1' && c.mode==='bybit_live' && c.read_only===true &&
+    c.source==='BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY' &&
+    ['AVAILABLE','PARTIAL','STALE'].includes(c.status) && stamp(c.source_at)!==null &&
+    stamp(c.source_at)<=stamp(c.observed_at) && stamp(c.observed_at)<=stamp(c.served_at) &&
+    Array.isArray(c.assets) && c.assets.length<=4000 && c.universe_count===c.assets.length &&
+    c.assets.every(a=>a?.exchange==='bybit' && a.instrument_type==='linear_perpetual' &&
+      /^[A-Z0-9]{1,30}USDT$/.test(a.instrument_id||'') && a.symbol===a.instrument_id &&
+      typeof a.asset_class==='string' && a.exchange_status==='Trading') &&
+    new Set(c.assets.map(a=>a.instrument_id)).size===c.assets.length;
+  const matchingAsset=(position,asset)=>{
+    const identity=position?.identity||position;
+    return identity?.exchange===asset.exchange && identity?.instrument_type===asset.instrument_type &&
+      position?.symbol===asset.instrument_id && (identity.instrument_id||position.symbol)===asset.instrument_id;
+  };
+  async function refreshCatalogue(){
+    if(cataloguePending || document.hidden)return;
+    cataloguePending=true;
+    try{
+      const response=await fetch('https://v4.rrr.trading/v4/asset-catalogue',{credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(20000)});
+      const data=response.ok?await response.json():null;
+      catalogue=validCatalogue(data)?data:null;
+    }catch{catalogue=null;}
+    finally{
+      cataloguePending=false;
+      if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
+    }
+  }
   const chartRows=new Map();
   const positionKey=p=>JSON.stringify([p.position_id??p.id,p.symbol]);
   window.v4PositionChartDiagnostics=()=>({...chartStats,next_refresh_at:chartDueAt?new Date(chartDueAt).toISOString():null,
@@ -170,18 +202,22 @@
     latestData=data;
     const source=latestRetainedPositions??data?.open_positions, wallet=data?.wallet;
     window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data,diagnostics}}));
-    const items=Array.isArray(source?.items)?source.items:null;
+    const inventory=Array.isArray(source?.items)?source.items:null;
     const live=data?.version==='live-read-api-v1'&&data.mode==='bybit_live';
     const invalid=!(live||data?.version==='paper-read-api-v1'&&data.mode==='paper') ||
       (source?.mode && source.mode!==data.mode) || (wallet?.mode && wallet.mode!==data.mode) ||
-      items?.some(p=>!p || typeof p!=='object' || Array.isArray(p) || (p.mode && p.mode!==data.mode));
+      inventory?.some(p=>!p || typeof p!=='object' || Array.isArray(p) || (p.mode && p.mode!==data.mode));
+    const classified=catalogueCurrent() && window.MarketContext
+      ? inventory?.map(position=>({position,asset:catalogue.assets.find(asset=>matchingAsset(position,asset))})) : null;
+    const items=inventory?.length===0?[]:classified?.filter(({asset})=>asset && window.MarketContext.matches(asset,marketId,section)).map(({position})=>position)??null;
+    const unknown=classified?.filter(({asset})=>!asset).length??0;
     const valuations=invalid?[]:items?.map(financial)||[];
     if(!invalid && items?.length && !latestRetainedPositions)requestCharts(items);
     const key=JSON.stringify([data?.version,data?.mode,data?.entry_capacity_available,data?.position_limit,source,wallet?.as_of,wallet?.availability,
-      loading,diagnostics.display,diagnostics.state,valuations.map(f=>f.fresh),expired(wallet?.valuation_expires_at),expired(source?.expires_at),
+      items?.map(positionKey),unknown,Boolean(catalogueCurrent()),loading,diagnostics.display,diagnostics.state,valuations.map(f=>f.fresh),expired(wallet?.valuation_expires_at),expired(source?.expires_at),
       [...chartRows.values()].map(row=>expired(row.expires_at)),Math.floor(sourceNow()/60000)]);
     if(signature===key||entryNoticeTimer!==null)return;
-    const unverifiedZero=live&&items?.length===0&&source?.verified_inventory!==true;
+    const unverifiedZero=live&&inventory?.length===0&&source?.verified_inventory!==true;
     const state=invalid || !items || availability(source)==='UNAVAILABLE' || unverifiedZero?'UNAVAILABLE':
       latestRetainedPositions||diagnostics.display==='RETAINED'||(live&&expired(source.expires_at))?'STALE':source.inventory_availability==='AVAILABLE'?'AVAILABLE':availability(source);
     const badgeState=state==='AVAILABLE'&&(valuations.some(f=>!f.fresh)||expired(wallet?.valuation_expires_at)||availability(wallet)==='STALE')?'STALE VALUATION':state;
@@ -215,6 +251,9 @@
     }
     signature=key;
     stateNode.textContent=loading?'LOADING':badgeState;
+    const countNode=$('home-market-position-count');
+    if(countNode)countNode.textContent=state==='UNAVAILABLE'||!items?'Open Crypto Positions: Unavailable':
+      'Open Crypto Positions: '+items.length+(state==='STALE'?' · Last seen':'')+(unknown?' · '+unknown+' unclassified':'');
     stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
     const animate=layoutEstablished&&terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
@@ -242,7 +281,10 @@
       newEntryKeys.clear();
     }
     if(state==='UNAVAILABLE' || !items.length){
-      cards.append(el('p',loading?'Loading positions…':state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · Last saved snapshot recorded zero positions. Current positions unknown.':live?'No Open Bybit Positions':'No Open Demo Positions','home-position-empty'));placeCards();return;
+      const empty=loading?'Loading positions…':!catalogueCurrent()&&inventory?.length?'Crypto position classification unavailable.':
+        state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · No classified crypto positions in the last snapshot. Current positions unknown.':
+        unknown?'No classified crypto positions found. Some instruments could not be classified.':'No Open Crypto Positions';
+      cards.append(el('p',empty,'home-position-empty'));placeCards();return;
     }
     const sorted=items.map((p,i)=>({p,f:valuations[i]})).sort((a,b)=>{const value=({p,f})=>sortBy==='size'?f.size:sortBy==='newest'||sortBy==='oldest'?stamp(p.entered_at):f.pnl;const va=value(a),vb=value(b),ascending=sortBy==='loss'||sortBy==='oldest';return va===null?1:vb===null?-1:ascending?va-vb:vb-va;});
     for(const {p,f} of sorted){
@@ -370,4 +412,7 @@
     if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
   });
   window.HomeDemoPositions=Object.freeze({render:renderView});
+  refreshCatalogue();
+  setInterval(refreshCatalogue,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCatalogue();});
 })();

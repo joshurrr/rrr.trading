@@ -28,6 +28,14 @@ const fixture=()=>{
       if(url.pathname==='/radio-navigation.js')return r.fulfill({body:''});
       if(url.hostname==='127.0.0.1')return r.continue();
       if(url.hostname==='v4.rrr.trading')requests.push([r.request().method(),url.pathname]);
+      if(url.pathname==='/v4/asset-catalogue'){
+        const now=Date.now(),iso=n=>new Date(now+n).toISOString();
+        return r.fulfill({json:{version:'asset-catalogue-read-v1',mode:'bybit_live',read_only:true,
+          source:'BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY',status:'AVAILABLE',
+          source_at:iso(-2000),observed_at:iso(-1000),served_at:iso(0),valid_until:iso(600000),
+          universe_count:2,assets:['BTCUSDT','ETHUSDT'].map(symbol=>({symbol,instrument_id:symbol,
+            exchange:'bybit',instrument_type:'linear_perpetual',asset_class:'CRYPTO',exchange_status:'Trading'}))}});
+      }
       if(url.hostname!=='v4.rrr.trading'||url.pathname!=='/v4/live')return r.fulfill({status:503});
       if(fail)return r.fulfill({status:503});
       lastServed=Math.max(Date.now(),lastServed+1);
@@ -50,9 +58,9 @@ const fixture=()=>{
     await expect(cards).toHaveCount(1);
     data=fixture();data.open_positions.items=[];await refresh();
     await expect(cards).toHaveCount(0);
-    await expect(list).toContainText('No Open Bybit Positions');
+    await expect(list).toContainText('No Open Crypto Positions');
     data=fixture();data.open_positions.items=[];data.open_positions.verified_inventory=false;await refresh();
-    await expect(list).not.toContainText('No Open Bybit Positions');
+    await expect(list).not.toContainText('No Open Crypto Positions');
     await expect(cards).toHaveCount(0);
     data=fixture();await refresh();await expect(cards).toHaveCount(2);
     fail=true;await refresh();await expect(cards).toHaveCount(2);

@@ -116,6 +116,9 @@
   function renderLive() {
     const list = $('positions'), performance = $('performance');
     list.replaceChildren();
+    const countLabel=$('open-count');
+
+    countLabel.textContent='Open '+market.label+' positions: Unavailable';
     performance.textContent = 'Live market performance unavailable.';
     const source = live?.open_positions, now = Date.now();
     const served = stamp(live?.served_at);
@@ -150,6 +153,7 @@
       list.append(node('li', name(asset) + ' · ' + (['LONG', 'SHORT'].includes(row.side) ? row.side : 'Side unknown')
         + ' · Protection ' + protection));
     }
+    if(inventoryAvailable)countLabel.textContent='Open '+market.label+' positions: '+count+(unknown?' · '+unknown+' unclassified':'');
     if (inventoryAvailable && !count) list.append(node('li', unknown ? 'No classified positions found.' : 'No open positions in this market.'));
     if (unknown) list.append(node('li', unknown + ' position(s) could not be classified.'));
     if ($('history')) $('history').replaceChildren(node('li', 'Market history unavailable.'));

@@ -73,6 +73,7 @@ test('market dashboards isolate catalogue, positions and contextual news', async
     const app = await run(id);
     assert.equal(app.document.body.dataset.market, id === 'stocks' ? 'stocks' : id);
     assert.equal(app.requests.length, 2);
+    assert.equal(app.get('open-count').textContent, 'Open '+id.toUpperCase()+' positions: 1');
     assert.match(app.get('snapshot').children[0].children[1].textContent, new RegExp(included));
     assert(!JSON.stringify(app.get('snapshot')).includes(excluded));
     assert(!JSON.stringify(app.get('positions')).includes(excluded));
@@ -159,6 +160,7 @@ test('both Stocks routes mount the graphical panel using the live stock feed', a
     assert.equal(app.elements.get('generic-breadth').hidden, true);
     assert.equal(app.stockCalls.at(-1)[0], stock);
     assert.equal(app.requests.length, 2);
+    assert.equal(app.get('open-count').textContent, 'Open STOCKS positions: 1');
   }
 });
 test('ETF and index routes keep their existing breadth presentation', async () => {
