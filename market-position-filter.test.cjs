@@ -29,7 +29,7 @@ test('mixed inventory renders crypto only and preserves the account snapshot',as
     current_mark:102,mark_observed_at:iso(-1000),mark_expires_at:iso(120000),
     financials:{estimated_net_pnl_usdt:2},protection:{status:'PROTECTED',active_stop:95}});
   const data={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(0),
-    open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,
+    open_positions:{as_of:iso(-1000),availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,
       expires_at:iso(120000),items:['BTCUSDT','AAPLUSDT','UNKNOWNUSDT'].map(position)}};
   const ids=new Map(['home-demo-positions','home-position-list','home-positions-state',
     'home-position-time','home-market-position-count'].map(id=>[id,new Element(id)]));

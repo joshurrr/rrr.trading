@@ -39,7 +39,14 @@
   const classes = context.classesFor(market.id, market.section);
   $('explorer').href = classes.length === 1 ? '/asset-explorer/?class=' + encodeURIComponent(classes[0])
     : '/asset-explorer/?market=' + encodeURIComponent(market.id);
-  let catalogue = null, live = null, busy = false, newsAsset = '', lastAttempt = 0;
+  let catalogue = null, live = null, busy = false, newsAsset = '', lastAttempt = 0, catalogueAttempt = 0;
+  const financialCache = new window.PublicFinancialSnapshot.Cache();
+  const positionRoot = document.getElementById('home-demo-positions');
+  positionRoot.dataset.market = market.id;
+  if (market.section) positionRoot.dataset.section = market.section;
+  const positionLabel = stocksLayout ? 'Stock' : (section?.label || market.label).toLowerCase().replace(/^./, c => c.toUpperCase());
+  positionRoot.dataset.label = positionLabel;
+  document.getElementById('home-positions-title').textContent = 'Open ' + positionLabel + ' Positions';
   const stamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
   const numeric = value => typeof value === 'number' && Number.isFinite(value);
   const format = value => numeric(value) ? new Intl.NumberFormat('en-AU', { maximumSignificantDigits: 8 }).format(value) : 'Unavailable';
@@ -114,48 +121,28 @@
     else if (previous) clearNews();
   }
   function renderLive() {
-    const list = $('positions'), performance = $('performance');
-    list.replaceChildren();
-    const countLabel=$('open-count');
-
-    countLabel.textContent='Open '+market.label+' positions: Unavailable';
+    const performance = $('performance');
     performance.textContent = 'Live market performance unavailable.';
-    const source = live?.open_positions, now = Date.now();
+    const view = financialCache.display();
+    live = view.data;
+    window.HomeDemoPositions.render(view.data, false, view.diagnostics, view.retainedPositions);
+    const source = view.retainedPositions || live?.open_positions, now = Date.now();
     const served = stamp(live?.served_at);
     const fresh = live?.mode === 'bybit_live' && live.version === 'live-read-api-v1'
-      && served <= now + 30000 && now - served < 120000 && current(catalogue);
-    performance.dataset.tone = 'neutral';
-    const inventoryAvailable = fresh && source && source.verified_inventory === true
+      && served <= now + 30000 && now - served < 120000 && current(catalogue) && view.diagnostics.display !== 'RETAINED';
+    const inventoryAvailable = fresh && source?.verified_inventory === true
       && source.inventory_availability === 'AVAILABLE' && stamp(source.expires_at) > now && Array.isArray(source.items);
     const account = $('account');
-    if (account) account.textContent = inventoryAvailable
-      ? 'Account-wide open exposure · ' + source.items.length + ' positions · Bybit'
-      : 'Account-wide open exposure unavailable.';
+    account.textContent = inventoryAvailable
+      ? 'Account-wide Open Positions: ' + source.items.length + ' Active · Bybit'
+      : 'Account-wide open exposure unavailable' + (source?.verified_inventory ? ' · Last seen: ' + source.items.length : '') + '.';
     const metrics = live?.completed_trades?.performance?.statistics;
-    if (account && fresh && metrics?.availability === 'AVAILABLE'
+    if (fresh && metrics?.availability === 'AVAILABLE'
       && stamp(metrics.expires_at) > now && stamp(metrics.as_of) <= served
       && now - stamp(metrics.as_of) < 120000 && numeric(metrics.net_pnl_24h))
       account.textContent += ' · Account-wide 24h net P/L ' + format(metrics.net_pnl_24h) + ' USDT';
-    if (!inventoryAvailable) {
-      list.append(node('li', 'Current Bybit position inventory unavailable.'));
-    }
     const all = catalogue?.assets || [];
     const match = row => all.find(a => identityMatches(row, a));
-    let unknown = 0, count = 0;
-    for (const row of inventoryAvailable ? source.items : []) {
-      const asset = match(row);
-      if (!asset) { unknown++; continue; }
-      if (!context.matches(asset, market.id, market.section)) continue;
-      count++;
-      const protection = row.availability === 'AVAILABLE' && stamp(row.mark_expires_at) > now
-        && Number(row.protection?.active_stop) > 0 && ['PROTECTED', 'ORIGINAL STOP'].includes(row.protection?.status)
-        ? row.protection.status : 'UNKNOWN';
-      list.append(node('li', name(asset) + ' · ' + (['LONG', 'SHORT'].includes(row.side) ? row.side : 'Side unknown')
-        + ' · Protection ' + protection));
-    }
-    if(inventoryAvailable)countLabel.textContent='Open '+market.label+' positions: '+count+(unknown?' · '+unknown+' unclassified':'');
-    if (inventoryAvailable && !count) list.append(node('li', unknown ? 'No classified positions found.' : 'No open positions in this market.'));
-    if (unknown) list.append(node('li', unknown + ' position(s) could not be classified.'));
     if ($('history')) $('history').replaceChildren(node('li', 'Market history unavailable.'));
     const history = live?.completed_trades, asOf = stamp(history?.as_of);
     if (!fresh || history?.availability !== 'AVAILABLE' || history.truncated === true || !Array.isArray(history.items)
@@ -203,19 +190,38 @@
     if (!response.ok) throw Error('Unavailable');
     return response.json();
   }
+  let cataloguePending = false;
+  async function refreshCatalogue() {
+    if (cataloguePending || (catalogueAttempt && Date.now() - catalogueAttempt < 60000)) return;
+    cataloguePending = true;
+    catalogueAttempt = Date.now();
+    try {
+      const data = await read('https://v4.rrr.trading/v4/asset-catalogue');
+      if (validCatalogue(data) && (!catalogue || stamp(data.observed_at) >= stamp(catalogue.observed_at))) {
+        catalogue = data;
+        window.HomeDemoPositions.setCatalogue(catalogue);
+        window.AssetDisplayName?.registerCatalogue(catalogue);
+        renderMarket();
+        renderLive();
+      }
+    } catch { /* Retain validated classifications within the renderer's grace period. */ }
+    finally { cataloguePending = false; }
+  }
   async function refresh() {
     if (busy) return;
     busy = true;
     lastAttempt = Date.now();
     $('refresh').disabled = true;
     try {
-    const [catalogueResult, liveResult] = await Promise.allSettled([
-      read('https://v4.rrr.trading/v4/asset-catalogue'),
-      read('https://v4.rrr.trading/v4/live'),
-    ]);
-    catalogue = catalogueResult.status === 'fulfilled' && validCatalogue(catalogueResult.value) ? catalogueResult.value : null;
-    const checked = liveResult.status === 'fulfilled' ? window.PublicFinancialSnapshot.validate(liveResult.value) : null;
-    live = checked?.data?.mode === 'bybit_live' ? checked.data : null;
+    refreshCatalogue();
+    try {
+      const data = await read('https://v4.rrr.trading/v4/live');
+      if (data?.mode === 'bybit_live') financialCache.accept(data);
+      else financialCache.fail({state: 'VALIDATION_FAILED', reason: 'invalid_live_mode'});
+    } catch {
+      financialCache.fail({state: 'REQUEST_FAILED', reason: 'live_unavailable'});
+    }
+    live = financialCache.display().data;
     renderMarket();
     renderLive();
     $('panels').hidden = false;
@@ -225,6 +231,7 @@
     }
   }
   $('refresh').addEventListener('click', refresh);
+  window.AssetDisplayName?.loadNames();
   refresh();
   setInterval(() => {
     if (document.hidden) return;
@@ -232,8 +239,9 @@
     else if (live) renderLive();
     if (market.id === 'stocks' && market.section === 'stocks') window.StockBreadthPanel?.render(live?.overview?.stock_breadth, Date.now(), catalogue, current(catalogue), live?.market_price_history);
   }, 10000);
-  setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+  // Bybit inventory expires after 30 seconds. Match the homepage cadence.
+  setInterval(() => { if (!document.hidden) refresh(); }, 15000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Date.now() - lastAttempt >= 60000) refresh();
+    if (!document.hidden && Date.now() - lastAttempt >= 15000) refresh();
   });
 })();

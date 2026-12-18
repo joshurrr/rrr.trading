@@ -25,7 +25,7 @@ test('crypto cards use the catalogue and keep account snapshots intact', async (
   });
   const data = {
     version: 'live-read-api-v1', mode: 'bybit_live', served_at: iso(0),
-    open_positions: { availability: 'AVAILABLE', inventory_availability: 'AVAILABLE',
+    open_positions: { as_of: iso(-1000), availability: 'AVAILABLE', inventory_availability: 'AVAILABLE',
       verified_inventory: true, expires_at: iso(120000),
       items: ['BTCUSDT', 'AAPLUSDT', 'UNKNOWNUSDT'].map(position) }
   };

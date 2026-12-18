@@ -81,7 +81,17 @@
         return items.length===source.items.length?{...source,items}:
           {...source,items,availability:'PARTIAL',inventory_availability:'PARTIAL'};
       };
-      const positions=filter(data.open_positions,row=>identity(row)||verifiedBybitPosition(row));
+      let positions=filter(data.open_positions,row=>identity(row)||verifiedBybitPosition(row));
+      const seen=new Set();
+      const unique=positions.items.filter(row=>{
+        const key=JSON.stringify([row.exchange||row.identity?.exchange,
+          row.instrument_type||row.identity?.instrument_type,row.symbol,row.side]);
+        if(seen.has(key))return false;
+        seen.add(key);return true;
+      });
+      if(unique.length!==positions.items.length)positions={...positions,items:unique,verified_inventory:false,
+        availability:'PARTIAL',inventory_availability:'PARTIAL',
+        reasons:[...(positions.reasons||[]),'duplicate_position_rows_omitted']};
       const trades=Array.isArray(data.completed_trades?.items)
         ?filter(data.completed_trades,row=>identity(row)&&number(row.exit_price)>0&&
           stamp(row.closed_at)!==null&&stamp(row.closed_at)>=stamp(row.entered_at)&&stamp(row.closed_at)<=served)
@@ -174,7 +184,9 @@
         for(const key of this.liveReviews.keys())if(!reviewKeys.has(key))this.liveReviews.delete(key);
       }
       this.saved=structuredClone(result.data);this.sections=result.sections;this.lastSuccess=now;this.lastSuccessWall=new Date().toISOString();this.serverTime=result.served;this.error=null;
-      if(this.saved.open_positions.availability!=='UNAVAILABLE')this.lastInventory={at:now,mode:this.saved.mode,positions:this.saved.open_positions};
+      if(this.saved.open_positions.availability!=='UNAVAILABLE'&&(!live||
+        (inventory.verified_inventory===true&&inventory.inventory_availability==='AVAILABLE'&&inventory.availability==='AVAILABLE')))
+        this.lastInventory={at:now,mode:this.saved.mode,positions:this.saved.open_positions};
       this.highWater={served:result.served,source:result.source,revision:result.revision};return true;
     }
     fail(error){this.error=error;}

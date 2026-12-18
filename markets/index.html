@@ -10,9 +10,10 @@
   <link rel="stylesheet" href="/site-header.css?v=20261218.calendar24h">
   <link rel="stylesheet" href="/site-footer.css?v=20261201.rrr-network">
   <link rel="stylesheet" href="/evolving-intelligence.css?v=20261109.asset-news">
-  <link rel="stylesheet" href="/market-dashboard.css?v=20261218.stocks">
+  <link rel="stylesheet" href="/market-dashboard.css?v=20261218.stock-cards">
+  <link rel="stylesheet" href="/homepage-positions.css?v=20261218.market-cards">
   <script src="/market-context.js?v=20261217.stocks" defer></script><script src="/site-header.js?v=20261218.calendar24h" defer></script>
-  <script src="/public-financial-snapshot.js?v=20261211.sol-retention" defer></script>
+  <script src="/public-financial-snapshot.js?v=20261218.position-validation" defer></script>
   <script src="/asset-analysis/asset-analysis.js?v=20261213.catalogue-modal" defer></script>
   <script src="/evolving-intelligence.js?v=20261109.asset-news" defer></script>
   <script src="/market-explorer.js?v=20261217.f1" defer></script>
@@ -20,7 +21,10 @@
   <link rel="stylesheet" href="/homepage-analysis-modal.css?v=20261128.home-asset-navigation">
   <link rel="stylesheet" href="/asset-analysis/asset-analysis.css?v=20261109.asset-news">
   <script src="/homepage-redesign-dashboard.js?v=20261217.stocks" defer></script>
-  <script src="/market-dashboard.js?v=20261218.market-positions" defer></script>
+  <script src="/asset-display-name.js?v=20261218.logo-slugs" data-lazy="true" defer></script>
+  <script src="/asset-logo.js?v=20261218.brand-logos" defer></script>
+  <script src="/homepage-positions.js?v=20261218.market-cards" defer></script>
+  <script src="/market-dashboard.js?v=20261218.stock-cards" defer></script>
 <link rel="stylesheet" href="/market-explorer.css?v=20261218.layout">
 <link rel="stylesheet" href="/homepage-redesign-dashboard.css?v=20261217.breadth3">
 <script src="/stock-breadth-panel.js?v=20261218.no-summary" defer></script>
@@ -73,13 +77,20 @@
             <section class="market-panel" id="generic-breadth">
         <h2>Breadth and momentum</h2><p id="market-breadth">Unavailable</p>
       </section>
-      <section class="market-panel">
+      <section class="market-panel market-performance-panel">
         <h2><span class="other-performance-title">Trading performance and positions</span><span class="stocks-performance-title">Trading Performance</span></h2>
         <p id="market-account">Account-wide exposure unavailable.</p>
         <p id="market-performance">Live performance unavailable.</p>
-        <p id="market-open-count">Open positions: Unavailable</p><ul id="market-positions"></ul>
         <a href="/">Account-wide financial overview and exposure</a>
       </section>
+      <div class="market-position-container">
+        <section id="home-demo-positions" aria-labelledby="home-positions-title" data-external="true">
+          <div class="home-positions-heading"><h2 id="home-positions-title">Open Positions</h2><span class="v4-state" id="home-positions-state">LOADING</span></div>
+          <p id="home-market-position-count">Open positions: Unavailable</p>
+          <p id="home-position-time">Source unavailable</p>
+          <div id="home-position-list"><p class="home-position-empty">Loading Bybit positions…</p></div>
+        </section>
+      </div>
       <section class="market-panel">
         <h2>Research and AI assessments</h2>
         <p>Market-wide research activity is unavailable until the API supplies verified market scope.</p>

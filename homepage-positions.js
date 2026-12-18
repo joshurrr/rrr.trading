@@ -17,6 +17,9 @@
   const sourceNow=()=>latestDiagnostics.estimated_server_time_ms??Date.now();
   const expired=value=>stamp(value)!==null && sourceNow()>=stamp(value);
   const date=(value,timeStyle='short')=>stamp(value)===null?'unavailable':new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Brisbane',dateStyle:'medium',timeStyle}).format(new Date(value))+' AEST';
+  const inventoryCurrent=source=>source?.verified_inventory===true&&source.inventory_availability==='AVAILABLE'
+    &&stamp(source.as_of)!==null&&stamp(source.as_of)<=sourceNow()&&stamp(source.expires_at)!==null
+    &&stamp(source.expires_at)>sourceNow();
   const availability=source=>['AVAILABLE','STALE','PARTIAL','UNAVAILABLE'].includes(source?.availability)?source.availability:'UNAVAILABLE';
   const text=value=>typeof value==='string' && value.trim()?value.slice(0,80):'Unknown';
   const tone=(node,value)=>{const n=number(value);node.dataset.pnl=n===null?'unknown':n>0?'profit':n<0?'loss':'flat';};
@@ -36,7 +39,11 @@
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
   let chartGradientSequence=0;
   let catalogue=null, cataloguePending=false;
-  const marketId=root.dataset.market||'crypto', section=marketId==='stocks'?'stocks':undefined;
+  const external=root.dataset.external==='true';
+  const selected=external?window.MarketContext?.fromURL(location.href):null;
+  const marketId=selected?.id||root.dataset.market||'crypto', section=selected?.section||(marketId==='stocks'?'stocks':undefined);
+  const marketLabel=external?(marketId==='stocks'&&section==='stocks'?'Stock':
+    (selected?.sections.find(s=>s.id===section)?.label||selected?.label||'Market').toLowerCase().replace(/^./,c=>c.toUpperCase())):'Crypto';
   // Retain instrument classifications only, never extend exchange evidence deadlines.
   const classificationGraceMs=600000;
   const catalogueUsable=()=>catalogue && Date.now()<stamp(catalogue.valid_until)+classificationGraceMs;
@@ -88,7 +95,9 @@
     const current=validTime&&p.availability==='AVAILABLE'&&number(p.current_mark)>0&&(live||number(p.unrealized_pnl)!==null);
     const retained=validTime&&p.availability==='STALE'&&number(p.last_known_mark)>0&&(live||number(p.last_known_unrealized_pnl)!==null);
     const mark=current?number(p.current_mark):retained?number(p.last_known_mark):null;
-    const fresh=current&&!expired(p.mark_expires_at)&&latestDiagnostics.display!=='RETAINED'&&!latestRetainedPositions;
+    const inventory=latestRetainedPositions??latestData?.open_positions;
+    const fresh=current&&!expired(p.mark_expires_at)&&!expired(inventory?.expires_at)
+      &&(!live||inventoryCurrent(inventory))&&latestDiagnostics.display!=='RETAINED'&&!latestRetainedPositions;
     const f=p.financials||{}, net=current?number(f.estimated_net_pnl_usdt):
       retained&&live?number(f.last_known_estimated_net_pnl_usdt):null;
     const gross=current?number(p.unrealized_pnl):retained?number(p.last_known_unrealized_pnl):null;
@@ -206,7 +215,7 @@
   function render(data,loading=false,diagnostics={}) {
     latestData=data;
     const source=latestRetainedPositions??data?.open_positions, wallet=data?.wallet;
-    window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data,diagnostics,retainedPositions:latestRetainedPositions}}));
+    if(!external)window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data,diagnostics,retainedPositions:latestRetainedPositions}}));
     const inventory=Array.isArray(source?.items)?source.items:null;
     const live=data?.version==='live-read-api-v1'&&data.mode==='bybit_live';
     const invalid=!(live||data?.version==='paper-read-api-v1'&&data.mode==='paper') ||
@@ -224,7 +233,9 @@
     if(signature===key||entryNoticeTimer!==null)return;
     const unverifiedZero=live&&inventory?.length===0&&source?.verified_inventory!==true;
     const state=invalid || !items || availability(source)==='UNAVAILABLE' || unverifiedZero?'UNAVAILABLE':
-      latestRetainedPositions||diagnostics.display==='RETAINED'||(live&&expired(source.expires_at))?'STALE':source.inventory_availability==='AVAILABLE'?'AVAILABLE':availability(source);
+      latestRetainedPositions||diagnostics.display==='RETAINED'||(live&&expired(source.expires_at))?'STALE':
+      source.inventory_availability==='PARTIAL'||(live&&source.verified_inventory!==true)?'PARTIAL':
+      live&&source.inventory_availability==='AVAILABLE'&&!inventoryCurrent(source)?'STALE':source.inventory_availability==='AVAILABLE'?'AVAILABLE':availability(source);
     const badgeState=state==='AVAILABLE'&&(valuations.some(f=>!f.fresh)||expired(wallet?.valuation_expires_at)||availability(wallet)==='STALE')?'STALE VALUATION':state;
     const stateNode=$('home-positions-state');
     $('home-position-time').textContent='Source: '+date(invalid?null:wallet?.as_of)+' · API read: '+date(invalid?null:data.served_at)+(state==='STALE'?' · STALE / historical positions':'');
@@ -257,14 +268,14 @@
     signature=key;
     stateNode.textContent=loading?'LOADING':badgeState;
     const countNode=$('home-market-position-count');
-    if(countNode)countNode.textContent=state==='UNAVAILABLE'||!items?'Open Crypto Positions: Unavailable':
-      'Open Crypto Positions: '+items.length+(state==='STALE'?' · Last seen':'')+(unknown?' · '+unknown+' unclassified':'')+
+    if(countNode)countNode.textContent=state==='UNAVAILABLE'||!items?'Open '+marketLabel+' Positions: Unavailable':
+      'Open '+marketLabel+' Positions: '+(state==='PARTIAL'&&!items.length?'Unavailable':items.length)+(state==='STALE'?' · Last seen':state==='PARTIAL'?' · Partial':'')+(unknown?' · '+unknown+' unclassified':'')+
         (inventory?.length&&!catalogueCurrent()?' · Classification stale':'');
     stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
     const animate=layoutEstablished&&terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
     const expanded=new Set([...list.querySelectorAll('.home-position:has(details[open])')].map(n=>n.dataset.positionKey));
-    const showTerminal=live||data==null;
+    const showTerminal=!external&&(live||data==null);
     if(live&&items)layoutEstablished=true;
     list.dataset.layout=showTerminal&&items?.length?'with-research':'positions';
     if(terminal) {
@@ -287,9 +298,10 @@
       newEntryKeys.clear();
     }
     if(state==='UNAVAILABLE' || !items.length){
-      const empty=loading?'Loading positions…':!catalogueUsable()&&inventory?.length?'Crypto position classification unavailable.':
-        state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · No classified crypto positions in the last snapshot. Current positions unknown.':
-        unknown?'No classified crypto positions found. Some instruments could not be classified.':'No Open Crypto Positions';
+      const empty=loading?'Loading positions…':!catalogueUsable()&&inventory?.length?marketLabel+' position classification unavailable.':
+        state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · No classified '+marketLabel+' positions in the last snapshot. Current positions unknown.':
+        state==='PARTIAL'?'PARTIAL · Current '+marketLabel+' positions unknown.':
+        unknown?'No classified '+marketLabel+' positions found. Some instruments could not be classified.':'No Open '+marketLabel+' Positions';
       cards.append(el('p',empty,'home-position-empty'));placeCards();return;
     }
     const sorted=items.map((p,i)=>({p,f:valuations[i]})).sort((a,b)=>{const value=({p,f})=>sortBy==='size'?f.size:sortBy==='newest'||sortBy==='oldest'?stamp(p.entered_at):f.pnl;const va=value(a),vb=value(b),ascending=sortBy==='loss'||sortBy==='oldest';return va===null?1:vb===null?-1:ascending?va-vb:vb-va;});
@@ -301,12 +313,15 @@
       const symbol=text(p.symbol), base=/^[A-Z0-9]{1,40}$/.test(symbol)?symbol.replace(/USDT$/,''):null;
       card.setAttribute('role','group');
       const logo=el('span',undefined,'home-position-logo');
-      if(base && window.AssetLogo){const asset=window.AssetLogo.create(base,'home-position-image','home-position-monogram',36);logo.append(asset.image,asset.fallback);}
+      const catalogueAsset=catalogue?.assets.find(a=>matchingAsset(p,a));
+      const logoSlug=window.AssetDisplayName?.logoSlug?.({exchange:p.exchange,instrument_type:p.instrument_type,instrument_id:symbol,asset_class:catalogueAsset?.asset_class})
+        ||(catalogueAsset?.asset_class&&catalogueAsset.asset_class!=='CRYPTO'?false:null);
+      if(base && window.AssetLogo){const asset=window.AssetLogo.create(base,'home-position-image','home-position-monogram',36,logoSlug);logo.append(asset.image,asset.fallback);}
       else logo.append(el('span','?','home-position-monogram'));
       const identity=el('div',undefined,'home-position-name');
       const exchange=p.identity?.exchange||p.exchange||(live?'bybit':null);
       const assetName=window.AssetDisplayName?.resolve({exchange,instrument_type:p.identity?.instrument_type||'linear_perpetual',instrument_id:symbol,base_asset:base,
-        ...(p.identity?.asset_class?{asset_class:p.identity.asset_class}:{}),name:p.asset_name||p.identity?.name||p.identity?.asset_name})||base||symbol;
+        asset_class:catalogueAsset?.asset_class||p.identity?.asset_class,name:p.asset_name||p.identity?.name||p.identity?.asset_name||catalogueAsset?.name})||base||symbol;
       const heading=el('h3',assetName.toUpperCase());heading.dataset.assetAnalysisSymbol=symbol;
       const typeLabels={BYBIT_LIVE:'BYBIT LIVE',STANDALONE_PAPER:'STANDALONE PAPER',PAIRED_PAPER:'PAIRED PAPER · BYBIT LINK',MANUAL_BYBIT_MIRROR:'BYBIT LIVE · PAPER MIRROR'};
       identity.append(heading);
@@ -315,6 +330,7 @@
         const liveLabel=el('small','BYBIT LIVE','home-position-type');
         const labelRow=el('div',undefined,'home-position-label-row');labelRow.append(instrument,liveLabel);identity.append(labelRow);
       }else identity.append(el('small',typeLabels[p.position_type]||'POSITION SOURCE UNKNOWN','home-position-type'));
+      if(p.position_type==='BYBIT_LIVE'&&p.sol_review?.decision)identity.append(el('small',p.entry_authority==='MANUAL'?'Manual entry':p.entry_authority==='SOL'?'AI entry':'Entry source unavailable','home-position-instrument'));
       const side=el('span',['LONG','SHORT'].includes(p.side)?p.side:'UNKNOWN','home-position-side');side.dataset.side=side.textContent;
       const timing=el('div',undefined,'home-position-timing');
       const elapsed=el('strong',age(p.entered_at));elapsed.title='Entered: '+date(p.entered_at);
@@ -339,7 +355,7 @@
       const validStop=(!live||fresh)&&['PROTECTED','ORIGINAL STOP'].includes(knownStatus)&&active>0&&['LONG','SHORT'].includes(p.side)&&number(p.quantity)>0&&number(p.entry_price)>0;
       const stopNet=validStop?number(p.financials?.estimated_net_stop_pnl_usdt):null;
       const statusName=validStop?(stopNet>0?'PROFIT LOCKED':'STOP ACTIVE'):
-        p.position_type==='BYBIT_LIVE'?(state==='AVAILABLE'&&knownStatus==='PROTECTED'?'STOP VERIFIED':'STOP UNVERIFIED'):'UNPROTECTED';
+        p.position_type==='BYBIT_LIVE'?'STOP UNVERIFIED':'UNPROTECTED';
       const status=el('span',statusName,'home-protection-status');status.dataset.status=statusName;
       const review=p.sol_review;
       const successfulDecision=value=>['HOLD','PROTECT','REDUCE','EXIT'].includes(value)?value:null;
@@ -417,8 +433,13 @@
   window.addEventListener('rrr-asset-display-names-updated',()=>{
     if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
   });
-  window.HomeDemoPositions=Object.freeze({render:renderView});
-  refreshCatalogue();
-  setInterval(refreshCatalogue,60000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCatalogue();});
+  window.HomeDemoPositions=Object.freeze({render:renderView,setCatalogue(value){
+    if(!external || !validCatalogue(value))return;
+    if(catalogue && stamp(value.observed_at)<stamp(catalogue.observed_at))return;
+    catalogue=value;signature='';
+  }});
+  if(!external){refreshCatalogue();
+    setInterval(refreshCatalogue,60000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCatalogue();});
+  }
 })();

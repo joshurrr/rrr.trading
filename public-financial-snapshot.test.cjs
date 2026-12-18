@@ -108,6 +108,12 @@ const liveCache=new Cache(()=>now),liveFixture={version:'live-read-api-v1',mode:
       current_mark:'101',unrealized_pnl:'2',mark_observed_at:iso(now),mark_expires_at:iso(now+30000),
       financials:{estimated_net_pnl_usdt:'1.25',estimated_net_pnl_as_of:iso(now)}}]}};
 liveFixture.wallet={availability:'UNAVAILABLE',as_of:iso(now),revision:10};
+const duplicates=structuredClone(liveFixture);
+duplicates.open_positions.items.push({...duplicates.open_positions.items[0],id:'duplicate'});
+const duplicateView=require('./public-financial-snapshot.js').validate(duplicates).data.open_positions;
+assert.equal(duplicateView.items.length,1);
+assert.equal(duplicateView.inventory_availability,'PARTIAL');
+assert.equal(duplicateView.verified_inventory,false);
 assert(liveCache.accept(liveFixture));
 now+=1000;
 assert(liveCache.accept({...liveFixture,served_at:iso(now),

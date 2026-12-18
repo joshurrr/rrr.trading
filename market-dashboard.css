@@ -65,3 +65,8 @@
 }
 
 [data-market="fx"] .market-dashboard { --accent: var(--market-forex); }
+
+.market-performance-panel, .market-position-container { grid-column: 1 / -1; min-width: 0; }
+.market-position-container #home-demo-positions { margin: 0; }
+.market-position-container .home-positions-heading h2 { margin: 0; font-size: 1.2rem; }
+.market-position-container #home-position-time { color: #a6bdd2; font-size: 12px; }

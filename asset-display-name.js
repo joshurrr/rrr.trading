@@ -103,7 +103,12 @@
       if((missing||(!recent&&Date.now()-seedAt>DAY))&&Date.now()-attemptAt>900000)return refreshNames();
     });
   }
-  const api=Object.freeze({bybit,resolve,buildIndex,withCatalogue,registerCatalogue,loadCatalogue,loadNames,ensure});
+  const logoSlug=id=>{
+    const entry=index[id?.instrument_id];
+    return validId(id)&&['EQUITIES','EQUITY_ETFS','EQUITY_INDICES','PRECIOUS_METALS','ENERGY','INDUSTRIAL_METALS','FOREX'].includes(id.asset_class)
+      &&entry?.[1]==='RWA'&&/^[a-z0-9]+$/.test(entry[2]||'')?entry[2]:null;
+  };
+  const api=Object.freeze({bybit,resolve,logoSlug,buildIndex,withCatalogue,registerCatalogue,loadCatalogue,loadNames,ensure});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof document!=='undefined'){scope.AssetDisplayName=api;if(document.currentScript?.dataset.lazy!=='true')ensure();}
 })(typeof window==='undefined'?globalThis:window);

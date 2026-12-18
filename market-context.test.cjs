@@ -49,31 +49,34 @@ const catalogue = () => ({ version: 'asset-catalogue-read-v1', mode: 'bybit_live
 const identity = symbol => ({ exchange: 'bybit', instrument_type: 'linear_perpetual', instrument_id: symbol });
 const live = () => ({ version: 'live-read-api-v1', mode: 'bybit_live', served_at: iso(0),
   open_positions: { verified_inventory: true, inventory_availability: 'AVAILABLE', availability: 'AVAILABLE',
-    expires_at: iso(120000), items: assets.map(a => ({ symbol: a.symbol, side: 'LONG', entry_price: 10,
+    as_of: iso(-1000), expires_at: iso(120000), items: assets.map(a => ({ symbol: a.symbol, side: 'LONG', entry_price: 10,
       entered_at: null, quantity: 1, position_type: 'BYBIT_LIVE', exchange: 'bybit',
       instrument_type: 'linear_perpetual', identity: identity(a.symbol) })) },
   completed_trades: { availability: 'AVAILABLE', as_of: iso(0), expires_at: iso(120000), items: [] } });
 async function run(id, cat = catalogue(), account = live()) {
-  const elements = new Map(), requests = [], news = [], ticks = [], stockCalls = [];
+  const elements = new Map(), requests = [], news = [], ticks = [], stockCalls = [], positionViews = [];
   const get = key => { if (!elements.has(key)) elements.set(key, new Element(key)); return elements.get(key); };
   get('stock-breadth-host').hidden = true;
   const document = { body: { dataset: {} }, hidden: false, getElementById: get,
     createElement: tag => new Element(tag), addEventListener() {} };
-  const window = { MarketContext: markets, PublicFinancialSnapshot: snapshot, StockBreadthPanel: {render: (...args) => stockCalls.push(args)}, EvolvingIntelligence: { mount: (host, args) => news.push({ host, ...args }) } };
+  const window = { MarketContext: markets, PublicFinancialSnapshot: snapshot,
+    HomeDemoPositions: { setCatalogue(value) { this.catalogue=value; }, render(data,loading,diagnostics,retained) {
+      positionViews.push({data,catalogue:this.catalogue,diagnostics,retained}); } }, StockBreadthPanel: {render: (...args) => stockCalls.push(args)}, EvolvingIntelligence: { mount: (host, args) => news.push({ host, ...args }) } };
   const sandbox = { window, document, location: { href: 'https://rrr.trading/markets/?market=' + id },
     Option: function (text, value) { this.textContent = text; this.value = value; },
     Date, Intl, AbortSignal, setInterval: fn => ticks.push(fn),
     fetch: async url => { requests.push(url); return { ok: true, json: async () => url.endsWith('asset-catalogue') ? cat : account }; } };
   vm.runInNewContext(script, sandbox);
   await new Promise(resolve => setImmediate(resolve));
-  return { get: key => get('market-' + key), requests, news, ticks, document, elements, stockCalls };
+  return { get: key => get('market-' + key), requests, news, ticks, document, elements, stockCalls, positionViews };
 }
 test('market dashboards isolate catalogue, positions and contextual news', async () => {
   for (const [id, included, excluded] of [['crypto', 'BTCUSDT', 'AAPLUSDT'], ['stocks', 'AAPLUSDT', 'BTCUSDT']]) {
     const app = await run(id);
     assert.equal(app.document.body.dataset.market, id === 'stocks' ? 'stocks' : id);
     assert.equal(app.requests.length, 2);
-    assert.equal(app.get('open-count').textContent, 'Open '+id.toUpperCase()+' positions: 1');
+    const view=app.positionViews.at(-1);
+    assert.equal(view.data.open_positions.items.filter(row=>view.catalogue.assets.some(a=>a.instrument_id===row.symbol&&markets.matches(a,id,id==='stocks'?'stocks':undefined))).length,1);
     assert.match(app.get('snapshot').children[0].children[1].textContent, new RegExp(included));
     assert(!JSON.stringify(app.get('snapshot')).includes(excluded));
     assert(!JSON.stringify(app.get('positions')).includes(excluded));
@@ -92,7 +95,7 @@ test('disabled markets, invalid sources and expired observations fail closed', a
   assert.equal(disabled.get('unavailable').hidden, false);
   const invalid = await run('stocks', { ...catalogue(), version: 'unknown' });
   assert.match(invalid.get('status').textContent, /unavailable/i);
-  assert.match(invalid.get('positions').children[0].textContent, /unavailable/i);
+  assert.equal(invalid.positionViews.at(-1).catalogue,undefined);
   const stale = await run('stocks', { ...catalogue(), valid_until: iso(-100) });
   assert.match(stale.get('status').textContent, /STALE/);
   assert.equal(stale.get('news-asset').disabled, true);
@@ -104,7 +107,8 @@ test('unknown inventory identities cannot produce a false zero', async () => {
   account.completed_trades.items = [{ symbol: 'OTHERUSDT', entered_at: iso(-3000), closed_at: iso(-1000),
     side: 'LONG', entry_price: 1, exit_price: 2, net_pnl: 1 }];
   const app = await run('stocks', catalogue(), account);
-  assert.match(app.get('positions').children.at(-1).textContent, /could not be classified/);
+  const view=app.positionViews.at(-1);
+  assert.equal(view.data.open_positions.items.filter(row=>!view.catalogue.assets.some(a=>a.instrument_id===row.symbol)).length,1);
   assert.match(app.get('performance').textContent, /unavailable/i);
 });
 
@@ -134,7 +138,7 @@ test('persistent shell preserves query routes and restores market context on his
   assert.equal(current.search, '?market=crypto');
   assert.equal(frameURL.search, '?market=crypto');
   frameEvents.load();
-  const anchor = { href: 'https://rrr.trading/markets/?market=stocks', target: '' };
+  const anchor = { href: 'https://rrr.trading/markets/?market=stocks', target: '', matches:()=>false };
   let prevented = false;
   events.click({ target: { closest: () => anchor }, button: 0, preventDefault() { prevented = true; } });
   assert(prevented);
@@ -158,9 +162,9 @@ test('both Stocks routes mount the graphical panel using the live stock feed', a
     assert.equal(app.get('tabs').children.length, 0);
     assert.equal(app.elements.get('stock-breadth-host').hidden, false);
     assert.equal(app.elements.get('generic-breadth').hidden, true);
-    assert.equal(app.stockCalls.at(-1)[0], stock);
+    assert.deepEqual(app.stockCalls.at(-1)[0], stock);
     assert.equal(app.requests.length, 2);
-    assert.equal(app.get('open-count').textContent, 'Open STOCKS positions: 1');
+    assert.equal(app.positionViews.at(-1).data.open_positions.items.length,2);
   }
 });
 test('ETF and index routes keep their existing breadth presentation', async () => {
