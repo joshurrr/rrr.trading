@@ -36,12 +36,14 @@
       return result;
     }};
   }
-  function model(data,diagnostics={},now=Date.now()){
+  function model(data,diagnostics={},now=Date.now(),retainedPositions=null){
     if(data?.version==='live-read-api-v1'&&data.mode==='bybit_live'){
-      const served=stamp(data.served_at),history=data.completed_trades,source=data.open_positions;
+      const served=stamp(data.served_at),history=data.completed_trades;
+      const retained=data.open_positions?.availability==='UNAVAILABLE'&&retainedPositions?.verified_inventory===true;
+      const source=retained?retainedPositions:data.open_positions;
       const fresh=served!==null&&served<=now+30000&&now-served<120000&&diagnostics.display!=='RETAINED';
       const items=Array.isArray(source?.items)?source.items:null;
-      const available=fresh&&source?.verified_inventory===true&&source?.inventory_availability==='AVAILABLE'&&items!==null&&stamp(source.expires_at)>now;
+      const available=!retained&&fresh&&source?.verified_inventory===true&&source?.inventory_availability==='AVAILABLE'&&items!==null&&stamp(source.expires_at)>now;
       const known=source?.verified_inventory===true&&['AVAILABLE','STALE'].includes(source?.inventory_availability)&&items!==null;
       const aggregate=history?.performance?.statistics,feeMetric=history?.performance?.fees;
       const count=aggregate?.count_24h,wins=aggregate?.wins_24h;
@@ -78,7 +80,7 @@
         staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
       const openAsOf=staleGross?items.reduce((time,p)=>Math.min(time,stamp(p.mark_observed_at)),Infinity):staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
 return {live:true,trades,complete,availability:historyAvailability,stale:!available,
-        served_at:data.served_at,asOf:history?.as_of||source?.as_of,count:statisticsComplete?count:null,wins:statisticsComplete?wins:null,
+        served_at:data.served_at,asOf:history?.as_of||source?.as_of,inventoryAsOf:source?.as_of,count:statisticsComplete?count:null,wins:statisticsComplete?wins:null,
         net:statisticsComplete?number(aggregate.net_pnl_24h):null,open,fees:feesKnown?number(feeMetric.execution_fees_24h):null,
         statsAvailability,feesAvailability,statsAsOf:aggregate?.as_of??history?.performance?.as_of??history?.as_of,
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
@@ -100,7 +102,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
   window.addEventListener('rrr-v4-home-position-snapshot',event=>{
     const diagnostics=event.detail?.diagnostics;
     const now=diagnostics?.estimated_server_time_ms??Date.now();
-    const result=model(retention.apply(event.detail?.data,now),diagnostics,now);
+    const result=model(retention.apply(event.detail?.data,now),diagnostics,now,event.detail?.retainedPositions);
     const retained=diagnostics?.display==='RETAINED', key=JSON.stringify([result,retained]);
     if(key===signature)return;signature=key;
     for(const [id,value] of [['net',result.net],['open',result.open],['positions',result.positions],['closed',result.count],['fees',result.fees]]){
@@ -116,7 +118,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
     else if(result.positionLimit===null){positionsNote.textContent=result.capacityAvailable===true?'Below position limit':'Capacity unknown';positionsNote.dataset.tone='neutral';}
     else if(result.positions>=result.positionLimit){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
     else{positionsNote.textContent=(result.positionLimit-result.positions)+' available';positionsNote.dataset.tone='neutral';}
-const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.asOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
+const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.inventoryAsOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
     const staleAggregate='STALE · Last verified aggregate as of '+asOfNote(result.statsAsOf);
@@ -136,7 +138,7 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
     $('performance-win-rate-note').textContent=winRateAvailable?(result.live&&result.statsAvailability==='STALE'?'STALE · Last verified aggregate · ':'')+result.wins+' wins / '+result.count+' closed trades':result.availability+' · History not complete/current';
     $('home-performance-time').textContent='Snapshot · '+(stamp(result.served_at)===null?'unavailable':new Date(result.served_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST');
     if(retained)$('home-performance-time').textContent+=' · Refresh failed · Showing last received data';
-    if(result.live&&result.stale&&stamp(result.asOf)!==null)$('home-performance-time').textContent+=' · Stale Bybit data as of '+new Date(result.asOf).toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
+    if(result.live&&result.stale&&stamp(result.asOf)!==null)$('home-performance-time').textContent+=' · Stale Bybit positions as of '+new Date(result.inventoryAsOf).toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
     window.dispatchEvent(new CustomEvent('rrr-v4-completed-trade-activity',{detail:result}));
   });
 })(typeof window==='undefined'?globalThis:window);

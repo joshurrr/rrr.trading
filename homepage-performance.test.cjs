@@ -39,6 +39,19 @@ stalePosition.open_positions={availability:'STALE',inventory_availability:'AVAIL
       last_known_estimated_net_pnl_usdt:'3.25',last_known_estimated_net_pnl_as_of:iso(now-300000)}}]};
 result=model(stalePosition,{},now);assert.equal(result.open,3.25);assert.equal(result.openStale,true);assert.equal(result.positions,1);
 
+const gap=live(now,now);
+gap.open_positions={availability:'UNAVAILABLE',items:[]};
+const prior={...mixed.open_positions,as_of:iso(now-15000)};
+result=model(gap,{},now,prior);
+assert.equal(result.positions,2);
+assert.equal(result.open,1.5);
+assert.equal(result.inventoryAsOf,prior.as_of);
+assert.ok(result.openStale&&result.stale);
+assert.equal(result.capacityAvailable,null);
+assert.equal(result.statsAvailability,'AVAILABLE');
+assert.equal(model(gap,{},now).positions,null);
+assert.equal(model(complete,{},now,prior).positions,0);
+
 // Aggregate and fee freshness are evaluated independently.
 const split=live(now,now,{items:[],truncated:true});
 split.completed_trades.availability='PARTIAL';

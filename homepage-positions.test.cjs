@@ -54,7 +54,13 @@ const fixture=()=>{
       await page.setViewportSize({width,height:900});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page overflow at '+width);
     }
+    data=fixture();data.open_positions={availability:'UNAVAILABLE',items:[]};await refresh();
+    await expect(cards).toHaveCount(2);
+    await expect(page.locator('#performance-positions')).toHaveText('2 Last Seen');
+    await expect(page.locator('#performance-open')).toContainText('-3.70');
+    await expect(btc.locator('.home-protection-status')).toHaveText('STOP UNVERIFIED');
     data=fixture();data.open_positions.items.pop();await refresh();
+    await expect(page.locator('#performance-positions')).toHaveText('1 Active');
     await expect(cards).toHaveCount(1);
     data=fixture();data.open_positions.items=[];await refresh();
     await expect(cards).toHaveCount(0);

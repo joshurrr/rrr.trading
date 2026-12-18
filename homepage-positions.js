@@ -37,6 +37,9 @@
   let chartGradientSequence=0;
   let catalogue=null, cataloguePending=false;
   const marketId=root.dataset.market||'crypto', section=marketId==='stocks'?'stocks':undefined;
+  // Retain instrument classifications only, never extend exchange evidence deadlines.
+  const classificationGraceMs=600000;
+  const catalogueUsable=()=>catalogue && Date.now()<stamp(catalogue.valid_until)+classificationGraceMs;
   const catalogueCurrent=()=>catalogue && catalogue.status!=='STALE' &&
     stamp(catalogue.source_at)<=stamp(catalogue.observed_at) &&
     stamp(catalogue.observed_at)<=Date.now()+30000 && stamp(catalogue.valid_until)>Date.now();
@@ -60,8 +63,10 @@
     try{
       const response=await fetch('https://v4.rrr.trading/v4/asset-catalogue',{credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(20000)});
       const data=response.ok?await response.json():null;
-      catalogue=validCatalogue(data)?data:null;
-    }catch{catalogue=null;}
+      if(validCatalogue(data) && stamp(data.observed_at)<=Date.now()+30000 &&
+        stamp(data.valid_until)>stamp(data.observed_at) &&
+        (!catalogueUsable() || stamp(data.observed_at)>=stamp(catalogue.observed_at)))catalogue=data;
+    }catch{/* Keep the last validated classification until its grace period ends. */}
     finally{
       cataloguePending=false;
       if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
@@ -201,13 +206,13 @@
   function render(data,loading=false,diagnostics={}) {
     latestData=data;
     const source=latestRetainedPositions??data?.open_positions, wallet=data?.wallet;
-    window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data,diagnostics}}));
+    window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data,diagnostics,retainedPositions:latestRetainedPositions}}));
     const inventory=Array.isArray(source?.items)?source.items:null;
     const live=data?.version==='live-read-api-v1'&&data.mode==='bybit_live';
     const invalid=!(live||data?.version==='paper-read-api-v1'&&data.mode==='paper') ||
       (source?.mode && source.mode!==data.mode) || (wallet?.mode && wallet.mode!==data.mode) ||
       inventory?.some(p=>!p || typeof p!=='object' || Array.isArray(p) || (p.mode && p.mode!==data.mode));
-    const classified=catalogueCurrent() && window.MarketContext
+    const classified=catalogueUsable() && window.MarketContext
       ? inventory?.map(position=>({position,asset:catalogue.assets.find(asset=>matchingAsset(position,asset))})) : null;
     const items=inventory?.length===0?[]:classified?.filter(({asset})=>asset && window.MarketContext.matches(asset,marketId,section)).map(({position})=>position)??null;
     const unknown=classified?.filter(({asset})=>!asset).length??0;
@@ -253,7 +258,8 @@
     stateNode.textContent=loading?'LOADING':badgeState;
     const countNode=$('home-market-position-count');
     if(countNode)countNode.textContent=state==='UNAVAILABLE'||!items?'Open Crypto Positions: Unavailable':
-      'Open Crypto Positions: '+items.length+(state==='STALE'?' · Last seen':'')+(unknown?' · '+unknown+' unclassified':'');
+      'Open Crypto Positions: '+items.length+(state==='STALE'?' · Last seen':'')+(unknown?' · '+unknown+' unclassified':'')+
+        (inventory?.length&&!catalogueCurrent()?' · Classification stale':'');
     stateNode.dataset.state=loading?'LOADING':badgeState==='STALE VALUATION'?'STALE':badgeState;
     const animate=layoutEstablished&&terminal&&!terminal.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previousSlot=animate?terminal.getBoundingClientRect():null;
@@ -281,7 +287,7 @@
       newEntryKeys.clear();
     }
     if(state==='UNAVAILABLE' || !items.length){
-      const empty=loading?'Loading positions…':!catalogueCurrent()&&inventory?.length?'Crypto position classification unavailable.':
+      const empty=loading?'Loading positions…':!catalogueUsable()&&inventory?.length?'Crypto position classification unavailable.':
         state==='UNAVAILABLE'?'Positions Unavailable':state==='STALE'?'STALE · No classified crypto positions in the last snapshot. Current positions unknown.':
         unknown?'No classified crypto positions found. Some instruments could not be classified.':'No Open Crypto Positions';
       cards.append(el('p',empty,'home-position-empty'));placeCards();return;

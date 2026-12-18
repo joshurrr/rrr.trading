@@ -48,6 +48,12 @@ test('crypto cards use the catalogue and keep account snapshots intact', async (
   expect(await page.evaluate(() => window.snapshots.at(-1).open_positions.items.length)).toBe(3);
   await page.selectOption('#home-position-sort', 'oldest');
   await expect(page.locator('.home-position')).toHaveCount(1);
+  await page.evaluate(() => {
+    window.fetch = async () => ({ ok: false });
+    return window.refreshCatalogueForTest();
+  });
+  await expect(page.locator('.home-position')).toHaveCount(1);
+  await expect(page.locator('.home-position')).toContainText('BTC');
   const stocksOnly = structuredClone(data);
   stocksOnly.open_positions.items = [position('AAPLUSDT')];
   await page.evaluate(d => window.HomeDemoPositions.render(d), stocksOnly);
@@ -56,6 +62,12 @@ test('crypto cards use the catalogue and keep account snapshots intact', async (
   await expect(page.locator('#home-market-position-count')).toHaveText(/0$/);
   await page.evaluate(() => {
     window.fetch = async () => ({ ok: false });
+    return window.refreshCatalogueForTest();
+  });
+  await expect(page.locator('.home-position-empty')).toHaveText('No Open Crypto Positions');
+  await page.evaluate(() => {
+    const later = Date.now() + 3600000;
+    Date.now = () => later;
     return window.refreshCatalogueForTest();
   });
   await expect(page.locator('.home-position-empty')).toHaveText(/classification unavailable/);
