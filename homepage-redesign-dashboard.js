@@ -70,7 +70,6 @@
   }
   const fearFace=fearVisual(),cardNodes=[];
   const pulse=$('home-market-pulse');
-  // Keep a reference when the header adopts the timestamp into the parent document.
   const timestampNode=$('home-market-updated');
   const timeframes=[['5m','5 Min'],['15m','15 Min'],['1h','1 Hour'],['4h','4 Hour']];
   let signature='';
@@ -276,8 +275,8 @@
     }
     if(frame.sampled){
       card.title='Bybit ticker samples · '+date(frame.baseline)+' to '+date(source);
-      card.append(bar,node('small',(state==='STALE'?'Stale · ':'')+covered+'/'+tracked+' covered'),
-        node('small',fmt(up)+'% advancing · '+fmt(down)+'% declining'));
+      card.className+=' home-pulse-frame-sampled';
+      card.append(bar,node('small',(state==='STALE'?'Stale · ':'')+covered+'/'+tracked+' covered'));
       return card;
     }
     card.title='Covered / tracked Bybit research pool · '+covered+'/'+tracked+' · Closed '+date(source);
@@ -476,7 +475,10 @@
       nasdaqCard.title+=' · Expires: '+date(nqRow.expires)+' · '+(nqRow.warning||'Contract continuity unverified');
     }
     fearFace.update(currentFear?value:null);
-    if(timestampNode)timestampNode.textContent=updated+(retained?' · Refresh failed · Showing last received data':'');
+    if(timestampNode){
+      timestampNode.textContent=updated+(retained?' · Refresh failed · Showing last received data':'');
+      timestampNode.hidden=!retained;
+    }
     if(pulse){
       pulse.dataset.view='crypto';
       renderPulse(daily,intraday,rows.slice(0,2));
