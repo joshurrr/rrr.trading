@@ -201,9 +201,9 @@
         const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
         const researching = live(entry) && entry.eligible !== 0;
         if (reviewing && (!researching || review.observedAt >= entry.observedAt)) {
-          title = 'Reviewing open positions'; phase = 'REVIEWING';
+          title = 'AI is reviewing open trades'; phase = 'REVIEWING';
         } else if (researching) {
-          title = 'Researching next trade'; phase = 'RESEARCHING';
+          title = 'AI is analysing potential trades'; phase = 'RESEARCHING';
         } else {
           const choices = [];
           if (workerAvailable && !windows.entryPaused && phase !== 'DISABLED' && entry) choices.push([entry.nextAt, 'Next AI trade analysis in']);

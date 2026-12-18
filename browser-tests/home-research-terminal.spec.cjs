@@ -238,7 +238,7 @@ test('the heading follows verified entry and review windows without treating res
   await setup(page, 2, () => activity({assessment_windows:windows, events, poll_interval_seconds:5}));
   const terminal = page.locator('#home-research-terminal');
   const title = terminal.locator('#home-terminal-title');
-  await expect(title).toHaveText('Researching next trade');
+  await expect(title).toHaveText('AI is analysing potential trades');
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:900});
     await terminal.screenshot({path:'.runtime/research-entry-'+width+'.png'});
@@ -260,7 +260,7 @@ test('the heading follows verified entry and review windows without treating res
   windows = {...windows,entry_paused:true,entry_restriction:'New entries are paused.',
     position_review:{state:'RUNNING',eligible:2,observed_at:iso(0),next_scheduled_at:iso(240000)}};
   await page.clock.fastForward(5001);
-  await expect(title).toHaveText('Reviewing open positions');
+  await expect(title).toHaveText('AI is reviewing open trades');
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:900});
     await terminal.screenshot({path:'.runtime/research-review-'+width+'.png'});
@@ -294,7 +294,7 @@ test('terminal status follows research phase and retains protection warnings in 
     events:[warning]}));
   const terminal=page.locator('#home-research-terminal');
   await expect(terminal.getByRole('status')).toHaveText('LIVE');
-  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('AI is analysing potential trades');
   await expect(terminal.locator('li')).toContainText('Position protection reported partial coverage.');
   await expect(terminal.locator('li')).not.toContainText('Protection worker completed');
   phase='DEGRADED'; note='Trading worker reported failed live checks.';
@@ -441,7 +441,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
   reply = activity({ phase: 'RESEARCHING', note: 'Research window in progress.', next_assessment_at: null,
     events: [...batch, batch[0]] });
   await page.clock.fastForward(5001);
-  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('AI is analysing potential trades');
   await expect(entries).toHaveCount(22);
   await expect(entries.nth(0)).toContainText('fixture 20');
   await expect(entries.nth(1)).toContainText('fixture 19');
@@ -463,7 +463,7 @@ test('terminal animates new batches, follows new lines and preserves the reading
   }, events: [...batch, newLine] });
   await page.clock.fastForward(15001);
   await expect(status).toHaveText('LIVE');
-  await expect(terminal.locator('#home-terminal-title')).toHaveText('Researching next trade');
+  await expect(terminal.locator('#home-terminal-title')).toHaveText('AI is analysing potential trades');
   await expect(entries.first()).toContainText('ETHUSDT');
   expect(await readingPosition()).toEqual(previousReadingPosition);
   expect(await page.evaluate(() => window.researchAnimations)).toBe(4);
@@ -645,7 +645,7 @@ test('delayed, skipped, overlapping and stale windows remain evidence based', as
   windows={...windows,entry:{...windows.entry,state:'STARTED',observed_at:iso(-2000)},
     position_review:{...windows.position_review,state:'RUNNING',eligible:3,observed_at:iso(-1000)}};
   await page.clock.fastForward(5001);
-  await expect(title).toHaveText('Reviewing open positions');
+  await expect(title).toHaveText('AI is reviewing open trades');
   windows={...windows,entry:{...windows.entry,state:'BLOCKED'},
     position_review:{...windows.position_review,state:'PARTIAL'}};
   await page.clock.fastForward(5001);
