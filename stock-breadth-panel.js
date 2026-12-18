@@ -85,7 +85,7 @@
     const heading=$('home-pulse-daily-title'),total=$('home-pulse-daily'),coverage=$('home-pulse-coverage');
     if(heading)heading.textContent='24h Stock Perpetual Breadth';
     const source=$('home-pulse-source'),condition=$('home-pulse-condition'),title=$('home-pulse-condition-title');
-    const note=$('home-pulse-condition-note'),frames=$('home-pulse-frames'),summary=$('home-pulse-summary');
+    const note=$('home-pulse-condition-note'),frames=$('home-pulse-frames');
     const frame=stock?.frames?.['24h'];
     const state=stock?viewState({...stock,state:stock.status==='STALE'?'STALE':'CURRENT'},now):'UNAVAILABLE';
     const top=$('stock-breadth-card');
@@ -97,11 +97,11 @@
       detail.textContent=state!=='UNAVAILABLE'&&validCounts(frame)?frame.covered+'/'+frame.eligible+' covered · '+(state==='STALE'?'STALE':stock.status):'No verified breadth';
     }
     source.textContent=state==='UNAVAILABLE'?'Bybit stock source unavailable':'Bybit stock perpetuals · '+date(stock.source_at)+' · '+state;
-    total.textContent='Unavailable';coverage.hidden=true;frames.replaceChildren();summary.replaceChildren();
+    total.textContent='Unavailable';coverage.hidden=true;frames.replaceChildren();
     condition.dataset.tone='neutral';title.textContent='BYBIT-LISTED EQUITY SUBSET';
     note.textContent='Rolling 24h perpetual changes. Cash-equity market breadth is unavailable.';
     const available=renderIntervals(frames,stock,state);
-    if(state==='UNAVAILABLE'){summary.append(node('li','Stock breadth unavailable'));return;}
+    if(state==='UNAVAILABLE')return;
     const direction=breadthDirection({up:100*frame.advancing/frame.covered,down:100*frame.declining/frame.covered});
     condition.dataset.tone=state==='STALE'?'neutral':direction==='neutral'?'mixed':direction;
     title.textContent=state==='STALE'?'Stock breadth stale':direction==='positive'?'Bullish stock perpetuals':direction==='negative'?'Bearish stock perpetuals':'Mixed stock perpetuals';
@@ -113,14 +113,6 @@
     total.replaceChildren(up,document.createTextNode(' / '),down);
     coverage.hidden=false;coverage.textContent=frame.covered+'/'+frame.eligible+' covered · '+percent(frame.unchanged)+' unchanged'+(state==='STALE'?' · STALE':stock.status==='PARTIAL'?' · PARTIAL':'');
 
-    summary.append(node('li','US session · '+(stock.session?.state||'UNKNOWN')));
-    const sectors=stock.sector_breadth;
-    const sectorRows=['AVAILABLE','PARTIAL'].includes(sectors?.status)?Object.entries(sectors.by_sector||{}):[];
-    summary.append(node('li','Sectors · '+(sectorRows.length?sectorRows.map(([name,row])=>
-      name+' '+row.advancing+' up / '+row.declining+' down ('+row.covered+'/'+row.eligible+')').join(' · '):'Unavailable')));
-    const ma=stock.moving_average;
-    const maCurrent=ma&&['AVAILABLE','PARTIAL'].includes(ma.status)&&stamp(ma.expires_at)!==null&&now<stamp(ma.expires_at);
-    summary.append(node('li',maCurrent?'1h MA'+ma.period+' · '+ma.above+'/'+ma.covered+' above':'Moving-average participation unavailable'));
   }
   window.StockBreadthPanel=Object.freeze({render:renderStockPulse});
 })();
