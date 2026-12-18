@@ -87,21 +87,26 @@ function startCalendarBanner() {
     ? Date.parse(value) : NaN;
   const excluded = new Set(['CANCELLED', 'POSTPONED', 'MISSING_FROM_SOURCE', 'CONFIRMED_RELEASED', 'RELEASED', 'COMPLETED']);
   let snapshot;
-  let calendarValid = false;
   let refreshAt = 0;
+  let boundaryTimer;
 
   function render(now) {
     const fresh = snapshot && now >= snapshot.generated - 30000 &&
       now - snapshot.generated <= dayMs && now < snapshot.expires;
-    const due = fresh ? snapshot.events.filter(event => now < event.at) : [];
+    const due = fresh ? snapshot.events.filter(event => now < event.at && event.at <= now + dayMs) : [];
     const next = due[0];
-    banner.hidden = false;
+    banner.hidden = !next;
+    clearTimeout(boundaryTimer);
+    if (fresh) {
+      // Re-render exactly when an event enters the window or is released.
+      const transitions = snapshot.events.flatMap(event => [event.at - dayMs, event.at]).filter(at => at > now);
+      transitions.push(snapshot.expires, snapshot.generated + dayMs + 1);
+      const delay = Math.min(...transitions) - now;
+      if (delay > 0) boundaryTimer = setTimeout(() => render(Date.now()), Math.min(delay, 2147483647));
+    }
     if (!next) {
-      title.textContent = calendarValid && fresh
-        ? 'No upcoming high-impact announcements'
-        : 'Economic calendar data unavailable';
       time.hidden = true;
-      banner.title = title.textContent;
+      banner.removeAttribute('title');
       return;
     }
 
@@ -128,7 +133,6 @@ function startCalendarBanner() {
       if (data?.schema_version !== 1 || !['ok', 'partial'].includes(data.status) || data.stale === true ||
           !Number.isFinite(generated) || !(expires > generated) || !Array.isArray(data.events)) {
         snapshot = null;
-        calendarValid = false;
         return;
       }
 
@@ -144,7 +148,6 @@ function startCalendarBanner() {
         events.set(key, {at, title: name});
       }
       snapshot = {generated, expires, events: [...events.values()].sort((a, b) => a.at - b.at)};
-      calendarValid = data.status === 'ok';
     } catch {
       // Keep an earlier verified calendar through a temporary request failure until its expiry.
     } finally {
