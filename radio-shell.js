@@ -40,6 +40,11 @@
   function click(event) {
     const anchor = event.target.closest('a[href]');
     if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || anchor.download || anchor.target && anchor.target !== '_self') return;
+    // Access-protected Admin pages cannot be displayed inside the content frame.
+    if (anchor.matches('[data-admin-link]')) {
+      anchor.target = '_top';
+      return;
+    }
     const url = internal(anchor.href);
     if (!url) return;
     event.preventDefault();
