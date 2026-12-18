@@ -149,19 +149,6 @@
     const lead=Math.round((up-down)*100)/100;
     return lead>=10?'positive':lead<=-10?'negative':'neutral';
   }
-  function participationDivergence(daily,frames){
-    if(daily?.state!=='CURRENT'||daily.partial||frames.some(frame=>!frame.tone||frame.covered!==frame.tracked))return null;
-    const higher=[...frames.slice(1),daily].map(breadthDirection);
-    const {up,down}=frames[0];
-    const lead=Math.round((up-down)*100)/100;
-    if(up>=60&&lead>=25&&higher.every(tone=>tone==='negative')){
-      return 'positive';
-    }
-    if(down>=60&&lead<=-25&&higher.every(tone=>tone==='positive')){
-      return 'negative';
-    }
-    return null;
-  }
   function breadthCondition(daily,frames,assets){
     if(!daily||daily.state==='UNAVAILABLE')return ['neutral','24H MARKET EVIDENCE UNAVAILABLE','Current 24-hour market breadth is unavailable; direction is not classified.'];
     if(daily.state==='STALE')return ['neutral','24H MARKET BREADTH STALE','The 24-hour breadth reading has expired; direction is not classified from stale data.'];
@@ -310,33 +297,10 @@
       coverage.textContent=[daily.state==='STALE'?'Stale':'',daily.partial?'Partial coverage':''].filter(Boolean).join(' · ');
     }else total.removeAttribute('title');
     const [tone,title,note]=breadthCondition(daily,frames,assets||[]);
-    const divergence=participationDivergence(daily,frames);
     $('home-pulse-condition').dataset.tone=tone;
     $('home-pulse-condition-title').textContent=title;
     $('home-pulse-condition-note').textContent=note;
     $('home-pulse-frames').replaceChildren(...frames.map(renderTimeframe));
-    const summaries=divergence?[
-      ['5m',[frames[0]]],
-      ['15m / 1h',frames.slice(1,3)],
-      ['4h / 24h',[frames[3],daily]]
-    ]:[
-      ['5m / 15m',frames.slice(0,2)],
-      ['1h',[frames[2]]],
-      ['4h',[frames[3]]]
-    ];
-    $('home-pulse-summary').replaceChildren(...summaries.map(([label,group])=>{
-      const tones=group.map(frame=>frame.up===undefined?undefined:breadthDirection(frame));
-      const direction=tones.every(value=>value===tones[0])?tones[0]:'mixed';
-      const text=tones.includes(undefined)?'reading unavailable':{
-        positive:'advancers lead',negative:'decliners lead',neutral:'near balance',mixed:'mixed direction'
-      }[direction];
-      const item=node('li',label+' · '+(divergence&&label==='5m'
-        ? divergence==='positive'?'strongly bullish':'strongly bearish'
-        : text));
-      item.dataset.tone=tones.includes(undefined)?'neutral':direction;
-      if(group.some(frame=>frame.covered<frame.tracked))item.append(' (partial coverage)');
-      return item;
-    }));
   }
   function sparklinePoints(history,symbol,now){
     if(history?.symbol!==symbol+'USDT'||history.source!=='bybit'||history.state!=='CURRENT'||

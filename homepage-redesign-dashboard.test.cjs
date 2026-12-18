@@ -58,7 +58,7 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
    assert.match(fourHour.children[0].children[1].textContent,/50%/);
    if(staleSampled)assert.equal(short.children[2].textContent,'Stale · 2/4 covered','stale sample is retained and labeled');
    assert.match(nodes.get('home-pulse-source').textContent,/Bybit ticker sample/);
-   assert.equal(nodes.get('home-pulse-summary').children[0].children[0].textContent,' (partial coverage)');
+   assert.equal(nodes.get('home-pulse-summary').children.length,0,'crypto summary is no longer rendered');
  }
  if(sampledNull)assert.match(nodes.get('home-pulse-frames').children[0].children[0].children[1].textContent,/%/,'null new-field response retains compatible legacy breadth');
  const daily=nodes.get('home-pulse-daily'),coverage=nodes.get('home-pulse-coverage');
