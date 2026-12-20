@@ -55,12 +55,19 @@ const brisbaneClock = new Intl.DateTimeFormat('en-AU', {
 const heading = mount.querySelector('.header-session-title');
 const marketStatus = mount.querySelector('#header-market-status');
 const marketList = new Intl.ListFormat('en-AU', { type: 'conjunction' });
+let clockAnchor=null, clockReceived=0;
+const brisbaneNow=()=>new Date(clockAnchor===null?Date.now():clockAnchor+Math.max(0,performance.now()-clockReceived));
+window.addEventListener('rrr-v4-home-position-snapshot',event=>{
+  const server=event.detail?.diagnostics?.estimated_server_time_ms;
+  if(!Number.isFinite(server)||(clockAnchor!==null&&server<clockAnchor+Math.max(0,performance.now()-clockReceived)))return;
+  clockAnchor=server;clockReceived=performance.now();updateSession();
+});
 const updateSession = () => {
-  const now = new Date();
+  const now = brisbaneNow();
   const {weekday, day, month, hour, minute, dayPeriod} = Object.fromEntries(
     brisbaneClock.formatToParts(now).map(({type, value}) => [type, value])
   );
-  const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()}`;
+  const title = `ITS ${weekday.toUpperCase()} - ${day} ${month.toUpperCase()} ${hour}:${minute}${dayPeriod.toLowerCase()} AEST`;
   if (heading.textContent !== title) heading.textContent = title;
 
   const openMarkets = [...new Set(openSessions(now).map(({market}) => market))];

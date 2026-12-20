@@ -23,12 +23,12 @@
 <link rel="stylesheet" href="/candidate-progress.css?v=20261008.open-position-monitoring">
 <link rel="stylesheet" href="/site-header.css?v=20261218.calendar24h">
 <link rel="stylesheet" href="/homepage-seamless-1200.css?v=20261025.panel-alignment">
-<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/market-context.js?v=20261217.stocks" defer></script><script src="/site-header.js?v=20261218.calendar24h" defer></script><script src="/ai-terminology.js?v=20261130.ai-public-terms" defer></script>
+<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/market-context.js?v=20261217.stocks" defer></script><script src="/site-header.js?v=20261221.server-clock" defer></script><script src="/ai-terminology.js?v=20261130.ai-public-terms" defer></script>
 <link rel="stylesheet" href="/homepage-dashboard.css?v=20261017.intelligence">
 
 <link rel="stylesheet" href="/v4-overview.css?v=20261019.overview-briefing">
 <script src="/asset-carousel.js?v=20261019.v4-rows" defer></script>
-<script src="/asset-display-name.js?v=20261218.logo-slugs" defer></script><script src="/homepage-positions.js?v=20261218.market-cards" defer></script>
+<script src="/asset-display-name.js?v=20261218.logo-slugs" defer></script><script src="/homepage-positions.js?v=20261221.server-clock" defer></script>
 <script src="/homepage-research-terminal.js?v=20261212.activity-summary" defer></script>
 <script src="/public-financial-snapshot.js?v=20261218.position-validation" defer></script>
 <script src="/homepage-redesign-dashboard.js?v=20261218.breadth" defer></script>
@@ -117,7 +117,7 @@
 <section class="home-open-positions-panel" aria-label="Open crypto positions"><div id="home-positions-slot">
 <section id="home-demo-positions" aria-labelledby="home-positions-title">
 <div class="home-positions-heading"><h2 id="home-positions-title" class="home-section-heading">Open Crypto Positions</h2><span class="v4-state" id="home-positions-state">LOADING</span></div>
-<p id="home-market-position-count">Open Crypto Positions: Unavailable</p><p id="home-position-time">Last updated: unavailable.</p>
+<p id="home-position-time" role="status" hidden></p>
 <div id="home-position-list"><p class="home-position-empty">Loading Bybit positions…</p>
 <article id="home-research-terminal" class="home-research-terminal" aria-labelledby="home-terminal-title" data-state="CONNECTING">
 <div>
@@ -161,6 +161,7 @@
 </div>
 </section>
 </div></section>
+<section id="home-closed-trades"  aria-labelledby="home-closed-trades-title"><h3 id="home-closed-trades-title">Account-wide Closed Trades — Last 24 Hours</h3><p id="home-closed-summary">Trades Closed: Unavailable | Net P/L: Unavailable</p><div class="closed-trades-scroll" role="region" aria-label="Closed trades in the last 24 hours" tabindex="0"><table><thead><tr><th scope="col">Asset/pair</th><th scope="col">Side</th><th scope="col">Entry price</th><th scope="col">Exit price</th><th scope="col">Entered (AEST)</th><th scope="col">Duration</th><th scope="col">Close time (AEST)</th><th scope="col">Net realised P/L (USDT)</th><th scope="col">Close reason</th><th scope="col">Entry fee (USDT)</th><th scope="col">Exit fee (USDT)</th></tr></thead><tbody id="home-closed-trades-body"></tbody></table></div><p id="home-closed-trades-state" role="status" aria-live="polite">History unavailable</p></section>
 <div id="home-market-tools">
 <section><h2>Market news</h2><label for="home-market-news-select">Crypto asset</label>
 <select id="home-market-news-select" disabled><option value="">Select a crypto asset</option></select>
@@ -168,7 +169,7 @@
 <a href="/news/">All news and themes</a> · <a href="/schedule/">Economic calendar</a></section>
 <section id="home-market-explorer"></section>
 </div>
-<section id="home-closed-trades"  aria-labelledby="home-closed-trades-title"><h3 id="home-closed-trades-title">Account-wide Closed Trades — Last 24 Hours</h3><p id="home-closed-summary">Trades Closed: Unavailable | Net P/L: Unavailable</p><div class="closed-trades-scroll" role="region" aria-label="Closed trades in the last 24 hours" tabindex="0"><table><thead><tr><th scope="col">Asset/pair</th><th scope="col">Side</th><th scope="col">Entry price</th><th scope="col">Exit price</th><th scope="col">Entered (AEST)</th><th scope="col">Duration</th><th scope="col">Close time (AEST)</th><th scope="col">Net realised P/L (USDT)</th><th scope="col">Close reason</th><th scope="col">Entry fee (USDT)</th><th scope="col">Exit fee (USDT)</th></tr></thead><tbody id="home-closed-trades-body"></tbody></table></div><p id="home-closed-trades-state" role="status" aria-live="polite">History unavailable</p></section>
+
 <noscript><p>JavaScript is required for the V4 feed. Observations are unavailable.</p></noscript>
 </section>
 </main><footer class="site-legal-footer">

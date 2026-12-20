@@ -14,7 +14,8 @@
   const money=value=>number(value)===null?'Unavailable':new Intl.NumberFormat('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(number(value))+' USDT';
   const price=value=>number(value)===null?'Unavailable':new Intl.NumberFormat('en-AU',{maximumSignificantDigits:8}).format(number(value));
   const stamp=value=>typeof value==='string' && Number.isFinite(Date.parse(value))?Date.parse(value):null;
-  const sourceNow=()=>latestDiagnostics.estimated_server_time_ms??Date.now();
+  const sourceNow=()=>Number.isFinite(latestDiagnostics.estimated_server_time_ms)
+    ?latestDiagnostics.estimated_server_time_ms+Math.max(0,performance.now()-diagnosticReceived):Date.now();
   const expired=value=>stamp(value)!==null && sourceNow()>=stamp(value);
   const date=(value,timeStyle='short')=>stamp(value)===null?'unavailable':new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Brisbane',dateStyle:'medium',timeStyle}).format(new Date(value))+' AEST';
   const inventoryCurrent=source=>source?.verified_inventory===true&&source.inventory_availability==='AVAILABLE'
@@ -25,8 +26,8 @@
   const tone=(node,value)=>{const n=number(value);node.dataset.pnl=n===null?'unknown':n>0?'profit':n<0?'loss':'flat';};
   const signedMoney=value=>number(value)===null?'Unavailable':(number(value)>0?'+':'')+money(value);
   const age=value=>{
-    const at=stamp(value);if(at===null || at>Date.now())return 'Unavailable';
-    const minutes=Math.floor((Date.now()-at)/60000);
+    const at=stamp(value);if(at===null || at>sourceNow())return 'Unavailable';
+    const minutes=Math.floor((sourceNow()-at)/60000);
     return minutes<1?'Under 1m':minutes<60?minutes+'m':Math.floor(minutes/60)+'h '+minutes%60+'m';
   };
   const candleInterval=900000, chartRetryInterval=30000;
@@ -38,7 +39,7 @@
   let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
   let chartGradientSequence=0;
-  let catalogue=null, cataloguePending=false;
+  let catalogue=null, cataloguePending=false, catalogueReceived=0, diagnosticReceived=0, positionNotice='';
   const external=root.dataset.external==='true';
   const selected=external?window.MarketContext?.fromURL(location.href):null;
   const marketId=selected?.id||root.dataset.market||'crypto', section=selected?.section||(marketId==='stocks'?'stocks':undefined);
@@ -46,10 +47,11 @@
     (selected?.sections.find(s=>s.id===section)?.label||selected?.label||'Market').toLowerCase().replace(/^./,c=>c.toUpperCase())):'Crypto';
   // Retain instrument classifications only, never extend exchange evidence deadlines.
   const classificationGraceMs=600000;
-  const catalogueUsable=()=>catalogue && Date.now()<stamp(catalogue.valid_until)+classificationGraceMs;
+  const catalogueNow=()=>catalogue?stamp(catalogue.served_at)+Math.max(0,performance.now()-catalogueReceived):sourceNow();
+  const catalogueUsable=()=>catalogue && catalogueNow()<stamp(catalogue.valid_until)+classificationGraceMs;
   const catalogueCurrent=()=>catalogue && catalogue.status!=='STALE' &&
     stamp(catalogue.source_at)<=stamp(catalogue.observed_at) &&
-    stamp(catalogue.observed_at)<=Date.now()+30000 && stamp(catalogue.valid_until)>Date.now();
+    stamp(catalogue.observed_at)<=stamp(catalogue.served_at) && stamp(catalogue.valid_until)>catalogueNow();
   const validCatalogue=c=>c?.version==='asset-catalogue-read-v1' && c.mode==='bybit_live' && c.read_only===true &&
     c.source==='BYBIT_ACTIVE_USDT_LINEAR_PERPETUAL_INVENTORY' &&
     ['AVAILABLE','PARTIAL','STALE'].includes(c.status) && stamp(c.source_at)!==null &&
@@ -70,9 +72,12 @@
     try{
       const response=await fetch('https://v4.rrr.trading/v4/asset-catalogue',{credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(20000)});
       const data=response.ok?await response.json():null;
-      if(validCatalogue(data) && stamp(data.observed_at)<=Date.now()+30000 &&
+      if(validCatalogue(data) && stamp(data.served_at)!==null &&
+        (!Number.isFinite(latestDiagnostics.estimated_server_time_ms)||stamp(data.served_at)<=sourceNow()+30000) &&
         stamp(data.valid_until)>stamp(data.observed_at) &&
-        (!catalogueUsable() || stamp(data.observed_at)>=stamp(catalogue.observed_at)))catalogue=data;
+        (!catalogue || stamp(data.observed_at)>=stamp(catalogue.observed_at))) {
+        catalogue=data;catalogueReceived=performance.now();
+      }
     }catch{/* Keep the last validated classification until its grace period ends. */}
     finally{
       cataloguePending=false;
@@ -236,9 +241,12 @@
       latestRetainedPositions||diagnostics.display==='RETAINED'||(live&&expired(source.expires_at))?'STALE':
       source.inventory_availability==='PARTIAL'||(live&&source.verified_inventory!==true)?'PARTIAL':
       live&&source.inventory_availability==='AVAILABLE'&&!inventoryCurrent(source)?'STALE':source.inventory_availability==='AVAILABLE'?'AVAILABLE':availability(source);
+    positionNotice=state==='UNAVAILABLE'?(inventory?.length&&!catalogueUsable()?'Position classification unavailable.':'Position inventory unavailable.'):
+      state==='STALE'?'Position inventory is stale. Showing last verified positions.':
+      state==='PARTIAL'?'Position inventory is partial.':unknown?unknown+' position(s) could not be classified.':
+      inventory?.length&&!catalogueCurrent()?'Instrument classification is stale.':'';
     const badgeState=state==='AVAILABLE'&&(valuations.some(f=>!f.fresh)||expired(wallet?.valuation_expires_at)||availability(wallet)==='STALE')?'STALE VALUATION':state;
     const stateNode=$('home-positions-state');
-    $('home-position-time').textContent='Source: '+date(invalid?null:wallet?.as_of)+' · API read: '+date(invalid?null:data.served_at)+(state==='STALE'?' · STALE / historical positions':'');
     const list=$('home-position-list'), terminal=$('home-research-terminal'), notice=$('home-terminal-executed');
     const availableInventory=live&&!loading&&!invalid&&items&&source.verified_inventory===true&&
       state==='AVAILABLE'&&diagnostics.display!=='RETAINED';
@@ -416,19 +424,14 @@
   }
   function renderView(data,loading=false,diagnostics={},retainedPositions=latestRetainedPositions) {
     latestRetainedPositions=retainedPositions;
+    if(diagnostics!==latestDiagnostics)diagnosticReceived=performance.now();
     latestDiagnostics=diagnostics;
     render(data,loading,diagnostics);
     const retained=diagnostics.display==='RETAINED'||Boolean(latestRetainedPositions);
     root.dataset.display=retained?'RETAINED':diagnostics.display||'UNAVAILABLE';
     root.dataset.refreshState=diagnostics.state||'LOADING';
-    if(!loading && diagnostics.state) {
-      const sectionNotes=Object.entries(diagnostics.sections||{}).filter(([,item])=>item?.availability!=='AVAILABLE')
-        .map(([name,item])=>name.replaceAll('_',' ')+': '+(item?.reason||item?.availability||'unavailable')).join(' · ');
-      const label=(retained?'Refresh failed · Showing last received data · '+diagnostics.state:diagnostics.display==='UNAVAILABLE'?'Snapshot unavailable · '+diagnostics.state:
-        diagnostics.display==='PARTIAL'?'PARTIAL · Independently validated sections':diagnostics.state==='DATA_STALE'?'Valuation stale · Ledger received':'Ledger received')+
-        (sectionNotes?' · '+sectionNotes:'')+' · Source: '+date(diagnostics.source_timestamp)+' · Refreshed: '+date(diagnostics.last_successful_refresh);
-      $('home-position-time').textContent=label;
-    }
+    const note=$('home-position-time');
+    if(note){note.hidden=loading||!positionNotice;note.textContent=loading?'':positionNotice;}
   }
   window.addEventListener('rrr-asset-display-names-updated',()=>{
     if(latestData){signature='';renderView(latestData,false,latestDiagnostics);}
@@ -436,7 +439,7 @@
   window.HomeDemoPositions=Object.freeze({render:renderView,setCatalogue(value){
     if(!external || !validCatalogue(value))return;
     if(catalogue && stamp(value.observed_at)<stamp(catalogue.observed_at))return;
-    catalogue=value;signature='';
+    catalogue=value;catalogueReceived=performance.now();signature='';
   }});
   if(!external){refreshCatalogue();
     setInterval(refreshCatalogue,60000);
