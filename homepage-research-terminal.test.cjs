@@ -20,22 +20,33 @@ const path = require('node:path');
       assessment_windows:{worker_available:true,positions_expires_at:at(60000),open_positions:3,
         entry:{state:'RUNNING',observed_at:at(-1000),active_until:at(30000),eligible:1},
         position_review:{state:'WAITING',observed_at:at(-1000),active_until:at(30000),eligible:0}},
-      events:[0,1].map(i=>({at:at(-2000+i),category:'STATUS',message:'Entry window – Entry deferred because position capacity was reached.'}))};
+      events:[0,1].map(i=>({at:at(-2000+i),category:'FILTER',message:'Entry window · Entry deferred because position capacity was reached.'}))};
     await page.evaluate(value => {window.telemetry=value;}, telemetry);
     await page.addScriptTag({path:path.join(__dirname,'homepage-research-terminal.js')});
-    const snapshot = {version:'live-read-api-v1',mode:'bybit_live',served_at:at(0),position_limit:4,entry_capacity_available:true,
-      open_positions:{verified_inventory:true,expires_at:at(60000),items:[{},{},{}]}};
+    const snapshot = {version:'live-read-api-v1',mode:'bybit_live',served_at:at(0),
+      entry_capacity:{version:'live-entry-capacity-v1',availability:'CURRENT',position_limit:4,
+        occupied_slots:2,reserved_slots:1,available_slots:1,as_of:at(-1000),expires_at:at(60000)}};
     await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade – 1 slot available');
-    snapshot.position_limit=5;
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade — 1 slot available');
+    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:2,reserved_slots:0,available_slots:2,position_limit:4};
     await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade – 2 slots available');
-    snapshot.position_limit=3;
-    snapshot.entry_capacity_available=false;
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade — 2 slots available');
+    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:2,reserved_slots:1,available_slots:0,position_limit:3};
+    await page.evaluate(() => {
+      window.telemetry.assessment_windows.entry_paused=true;
+      window.telemetry.assessment_windows.entry_restriction_code='MAX_POSITIONS_REACHED';
+    });
     await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring market – all slots filled');
-    assert.deepEqual(await page.locator('.home-terminal-message').allTextContents(),['All position slots filled. Awaiting next available slot.']);
-    await page.evaluate(() => {window.telemetry.phase='DISABLED'; window.telemetry.assessment_windows.entry_paused=true;});
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring open trades — all 3 slots filled');
+    assert.equal(await page.locator('.home-terminal-status').textContent(),'LIVE');
+    assert.deepEqual(await page.locator('.home-terminal-message').allTextContents(),['Position capacity is full. Monitoring open trades.']);
+    snapshot.entry_capacity={...snapshot.entry_capacity,availability:'STALE',expires_at:at(-1)};
+    await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring open trades — capacity details unavailable');
+    await page.evaluate(() => {window.telemetry.phase='DEGRADED';});
+    await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
+    await page.waitForFunction(()=>document.querySelector('.home-terminal-status').textContent === 'DEGRADED');
+    await page.evaluate(() => {window.telemetry.phase='DISABLED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI trading paused');
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;});

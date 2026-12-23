@@ -48,7 +48,8 @@
   let pollTimer, statusTimer, scrollbarTimer, request;
   let following = true;
   let feedTimer, lastPaint = 0;
-  const important = row => ['REVIEW', 'RISK', 'TRADE', 'APPROVED', 'REJECTED', 'STATUS'].includes(row.category);
+  const important = row => ['REVIEW', 'RISK', 'TRADE', 'APPROVED', 'REJECTED', 'STATUS'].includes(row.category) ||
+    (row.category === 'FILTER' && /Entry deferred because position capacity was reached\.?/i.test(row.message));
 
   const windowKey = row => Math.floor(timestamp(row.at) / 900000);
   const latest = rows => rows.reduce((a, b) => timestamp(a.at) >= timestamp(b.at) ? a : b);
@@ -57,17 +58,18 @@
     const output = [], windows = new Map(), technical = new Map(), statuses = new Map(), breadth = new Map();
     const retain = (key, row) => output.push({key,row});
     const bucket = (map, key) => { if (!map.has(key)) map.set(key, []); return map.get(key); };
+    const capacityNotice = value => /Entry deferred because position capacity was reached\.?/i.test(value || '');
     const compacted = [];
     for (const row of rows) {
       const previous = compacted.at(-1);
-      if (previous?.category === 'STATUS' && row.category === 'STATUS' &&
-          /Entry deferred because position capacity was reached\.?/i.test(row.message) &&
+      if (previous?.category === row.category && ['STATUS','FILTER'].includes(row.category) &&
+          capacityNotice(row.message) &&
           row.message === previous.message) compacted[compacted.length-1] = row;
       else compacted.push(row);
     }
     for (const row of compacted) {
-      if (row.category === 'STATUS' && /Entry deferred because position capacity was reached\.?/i.test(row.message)) {
-        retain('capacity-filled', {...row, message:'All position slots filled. Awaiting next available slot.'}); continue;
+      if (['STATUS','FILTER'].includes(row.category) && capacityNotice(row.message)) {
+        retain('capacity-filled', {...row, message:'Position capacity is full. Monitoring open trades.'}); continue;
       }
       const win = windowKey(row), msg = row.message;
       if (/protection|protective stop|reconcil|failed live checks|worker unavailable/i.test(msg) &&
@@ -196,22 +198,28 @@
       phase = telemetry.phase;
       const windows = telemetry.windows;
       const workerAvailable = windows?.workerAvailable && (!worker || (worker.state === 'CURRENT' && now < worker.expiresAt));
-      const open = windows && now < windows.positionsExpireAt ? windows.openPositions : null;
       const cap = positionSnapshot;
-      const capacityFresh = cap && cap.expiresAt > Date.now() && cap.positionLimit && Number.isInteger(open);
-      const slots = capacityFresh ? Math.max(0, cap.entryCapacityAvailable === false ? 0 : cap.positionLimit - open) : null;
-      if (windows?.positionsExpireAt > now) delay = Math.min(delay, windows.positionsExpireAt - now);
+      const capacityFresh = cap && cap.expiresAt > Date.now();
+      const slots = capacityFresh ? cap.availableSlots : null;
       if (capacityFresh) delay = Math.min(delay, cap.expiresAt - Date.now());
       const live = lane => workerAvailable && lane && ['STARTED','RUNNING'].includes(lane.state) && Number.isFinite(lane.observedAt) && lane.observedAt <= now && Number.isFinite(lane.activeUntil) && now < lane.activeUntil;
       const entry = windows?.entry, review = windows?.position_review;
       const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
       const researching = live(entry) && entry.eligible !== 0;
-      const suffix = slots === null ? '' : ` – ${slots} slot${slots === 1 ? '' : 's'} available`;
+      const capacityPause = windows?.entryPaused && windows.entryRestrictionCode === 'MAX_POSITIONS_REACHED';
+      const fullCapacity = capacityFresh && slots === 0;
+      const suffix = slots === null ? ' — slot availability unknown' : ` — ${slots} slot${slots === 1 ? '' : 's'} available`;
       if (phase === 'DISABLED') title = 'AI trading paused';
-      else if (!workerAvailable || phase === 'DEGRADED' || windows?.entryPaused || ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state)) {
+      else if (!workerAvailable || phase === 'DEGRADED' ||
+          (windows?.entryPaused && !capacityPause) ||
+          ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state)) {
         title = 'AI entries temporarily blocked'; phase = 'DEGRADED';
       }
-      else if (capacityFresh && slots === 0) title = 'AI monitoring market – all slots filled';
+      else if (capacityPause || fullCapacity) {
+        title = capacityFresh
+          ? `AI monitoring open trades — all ${cap.positionLimit} slots filled`
+          : 'AI monitoring open trades — capacity details unavailable';
+      }
       else if (reviewing && (!researching || review.observedAt >= entry.observedAt)) { title = 'AI monitoring open positions'; phase = 'REVIEWING'; }
       else if (researching) title = `AI researching next trade${suffix}`;
       else if (entry?.state === 'NO_ELIGIBLE_WORK' || entry?.state === 'ALLOWANCE_REACHED' || entry?.eligible === 0) title = 'AI waiting for eligible candidates';
@@ -381,6 +389,7 @@
       positionsExpireAt: timestamp(raw.positions_expires_at),
       openPositions: Number.isInteger(raw.open_positions) && raw.open_positions >= 0 ? raw.open_positions : null,
       entryPaused: raw.entry_paused === true, workerAvailable: raw.worker_available === true,
+      entryRestrictionCode: typeof raw.entry_restriction_code === 'string' ? raw.entry_restriction_code : '',
       restriction: typeof raw.entry_restriction === 'string' ? raw.entry_restriction.slice(0,160) : ''};
   }
 
@@ -469,10 +478,19 @@
 
   window.addEventListener('rrr-v4-home-position-snapshot', event => {
     const data = event.detail?.data;
-    const inventory = event.detail?.retainedPositions ?? data?.open_positions;
-    const items = inventory?.items;
-    const served = timestamp(data?.served_at), expires = timestamp(inventory?.expires_at);
-    positionSnapshot = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' && Number.isInteger(data.position_limit) && data.position_limit > 0 && typeof data.entry_capacity_available === 'boolean' && inventory?.verified_inventory === true && Array.isArray(items) && Number.isFinite(served) && Number.isFinite(expires) && Date.now() < expires ? {positionLimit:data.position_limit,entryCapacityAvailable:data.entry_capacity_available,expiresAt:expires} : null;
+    const capacity = data?.entry_capacity;
+    const expires = timestamp(capacity?.expires_at);
+    const consistent = Number.isInteger(capacity?.position_limit) && capacity.position_limit > 0 &&
+      Number.isInteger(capacity?.occupied_slots) && capacity.occupied_slots >= 0 &&
+      Number.isInteger(capacity?.reserved_slots) && capacity.reserved_slots >= 0 &&
+      Number.isInteger(capacity?.available_slots) && capacity.available_slots >= 0 &&
+      capacity.occupied_slots + capacity.reserved_slots + capacity.available_slots === capacity.position_limit;
+    positionSnapshot = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' &&
+      capacity?.version === 'live-entry-capacity-v1' && capacity.availability === 'CURRENT' && consistent &&
+      Number.isFinite(expires) && Date.now() < expires ? {
+        positionLimit:capacity.position_limit, occupiedSlots:capacity.occupied_slots,
+        reservedSlots:capacity.reserved_slots, availableSlots:capacity.available_slots, expiresAt:expires,
+      } : null;
     renderStatus();
   });
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
