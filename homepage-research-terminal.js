@@ -57,7 +57,18 @@
     const output = [], windows = new Map(), technical = new Map(), statuses = new Map(), breadth = new Map();
     const retain = (key, row) => output.push({key,row});
     const bucket = (map, key) => { if (!map.has(key)) map.set(key, []); return map.get(key); };
+    const compacted = [];
     for (const row of rows) {
+      const previous = compacted.at(-1);
+      if (previous?.category === 'STATUS' && row.category === 'STATUS' &&
+          /Entry deferred because position capacity was reached\.?/i.test(row.message) &&
+          row.message === previous.message) compacted[compacted.length-1] = row;
+      else compacted.push(row);
+    }
+    for (const row of compacted) {
+      if (row.category === 'STATUS' && /Entry deferred because position capacity was reached\.?/i.test(row.message)) {
+        retain('capacity-filled', {...row, message:'All position slots filled. Awaiting next available slot.'}); continue;
+      }
       const win = windowKey(row), msg = row.message;
       if (/protection|protective stop|reconcil|failed live checks|worker unavailable/i.test(msg) &&
           ['RISK','REJECTED','TRADE'].includes(row.category)) {
@@ -195,18 +206,17 @@
       const entry = windows?.entry, review = windows?.position_review;
       const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
       const researching = live(entry) && entry.eligible !== 0;
-      const assetEvent = [...history.values()].sort((a,b)=>timestamp(b.at)-timestamp(a.at)).find(row => row.category === 'AI' && timestamp(row.at) >= (entry?.observedAt ?? Infinity) && /^(?:[A-Z0-9]{2,30}USDT):.*(?:proposed a (?:LONG|SHORT)|entry assessment)/i.test(row.message));
-      const asset = assetEvent?.message.match(/^([A-Z0-9]{2,30}USDT):/i)?.[1];
       const suffix = slots === null ? '' : ` – ${slots} slot${slots === 1 ? '' : 's'} available`;
-      if (!workerAvailable) { title = 'AI trading engine unavailable'; label = 'DEGRADED'; }
+      if (phase === 'DISABLED') title = 'AI trading paused';
+      else if (!workerAvailable || phase === 'DEGRADED' || windows?.entryPaused || ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state)) {
+        title = 'AI entries temporarily blocked'; phase = 'DEGRADED';
+      }
+      else if (capacityFresh && slots === 0) title = 'AI monitoring market – all slots filled';
       else if (reviewing && (!researching || review.observedAt >= entry.observedAt)) { title = 'AI monitoring open positions'; phase = 'REVIEWING'; }
-      else if (capacityFresh && slots === 0) title = 'AI monitoring – All position slots filled';
-      else if (phase === 'DISABLED' || windows?.entryPaused) title = 'AI entries temporarily blocked';
-      else if (researching) title = asset ? `AI analysing ${asset}${suffix}` : `AI researching next trade${suffix}`;
-      else if (entry?.state === 'BLOCKED' || entry?.state === 'FAILED' || entry?.state === 'UNAVAILABLE') title = 'AI entries temporarily blocked';
+      else if (researching) title = `AI researching next trade${suffix}`;
       else if (entry?.state === 'NO_ELIGIBLE_WORK' || entry?.state === 'ALLOWANCE_REACHED' || entry?.eligible === 0) title = 'AI waiting for eligible candidates';
       else if (entry?.state === 'WAITING' || entry?.state === 'COMPLETED' || entry?.state === 'PARTIAL') title = 'AI waiting for fresh market evidence';
-      else title = 'AI researching next trade' + suffix;
+      else title = `AI researching next trade${suffix}`;
       label = phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
       if (!workerAvailable) label = 'DEGRADED';
       for (const lane of [entry, review]) if (lane?.observedAt && live(lane)) delay = Math.min(delay, lane.activeUntil-now);
