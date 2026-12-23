@@ -5,12 +5,10 @@
   if (!terminal) return;
 
   const status = terminal.querySelector('.home-terminal-status');
-  const creditBanner = terminal.querySelector('.home-terminal-credit-banner');
   const viewport = terminal.querySelector('.home-terminal-viewport');
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const heading = terminal.querySelector('#home-terminal-title');
-  const note = terminal.querySelector('.home-terminal-note');
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
     'MARKET', 'POSITION', 'REVIEW', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
@@ -44,6 +42,7 @@
   let history = new Map();
   const rendered = new Map();
   let telemetry = null;
+  let positionSnapshot = null;
   let failed = false;
   let retryDelay = defaultPollInterval;
   let pollTimer, statusTimer, scrollbarTimer, request;
@@ -174,91 +173,50 @@
 
   function renderStatus() {
     clearTimeout(statusTimer);
-    const exhausted = !failed && telemetry?.creditBalanceExhausted === true;
-    creditBanner.hidden = !exhausted;
     const now = telemetry ? telemetry.servedAt + performance.now() - telemetry.receivedAt : NaN;
     const current = !failed && telemetry?.availability === 'CURRENT' && now < telemetry.expiresAt;
     let label = failed || telemetry?.availability === 'UNAVAILABLE' ? 'UNAVAILABLE' : telemetry ? 'STALE' : 'CONNECTING';
-    let title = 'Research activity', detail = '', countdown = '', phase = '';
+    let title = label === 'STALE' ? 'AI trading engine unavailable · telemetry stale' : 'AI trading engine unavailable';
+    let phase = '';
     let delay = current ? telemetry.expiresAt - now : Infinity;
     const worker = telemetry?.components.find(row => row.label === 'Trading worker');
-    if (current) for (const component of telemetry.components) {
-      if (component.expiresAt > now) delay = Math.min(delay, component.expiresAt - now);
-    }
+    if (current) for (const component of telemetry.components) if (component.expiresAt > now) delay = Math.min(delay, component.expiresAt - now);
     if (current) {
       phase = telemetry.phase;
-      label = exhausted || phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
       const windows = telemetry.windows;
       const workerAvailable = windows?.workerAvailable && (!worker || (worker.state === 'CURRENT' && now < worker.expiresAt));
-      const openPositions = windows && now < windows.positionsExpireAt ? windows.openPositions : null;
+      const open = windows && now < windows.positionsExpireAt ? windows.openPositions : null;
+      const cap = positionSnapshot;
+      const capacityFresh = cap && cap.expiresAt > Date.now() && cap.positionLimit && Number.isInteger(open);
+      const slots = capacityFresh ? Math.max(0, cap.entryCapacityAvailable === false ? 0 : cap.positionLimit - open) : null;
       if (windows?.positionsExpireAt > now) delay = Math.min(delay, windows.positionsExpireAt - now);
-      if (windows) {
-        const entry = windows.entry, review = windows.position_review;
-        const live = lane => workerAvailable && lane && ['STARTED', 'RUNNING'].includes(lane.state) &&
-          Number.isFinite(lane.observedAt) && lane.observedAt <= now &&
-          Number.isFinite(lane.activeUntil) && lane.observedAt < lane.activeUntil && now < lane.activeUntil;
-        // A review snapshot with no eligible positions cannot establish active AI work.
-        const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
-        const researching = live(entry) && entry.eligible !== 0;
-        if (reviewing && (!researching || review.observedAt >= entry.observedAt)) {
-          title = 'AI is reviewing open trades'; phase = 'REVIEWING';
-        } else if (researching) {
-          title = 'AI is analysing potential trades'; phase = 'RESEARCHING';
-        } else {
-          const choices = [];
-          if (workerAvailable && !windows.entryPaused && phase !== 'DISABLED' && entry) choices.push([entry.nextAt, 'Next AI trade analysis in']);
-          if (workerAvailable && openPositions > 0 && review) choices.push([review.nextAt, 'Next AI position review in']);
-          const next = choices.filter(([at]) => Number.isFinite(at) && at > now).sort((a,b) => a[0]-b[0])[0];
-          title = openPositions > 0 ? 'Monitoring open positions' : 'Research activity';
-          if (next) {
-            title = next[1];
-            const remaining = next[0] - now, seconds = Math.ceil(remaining / 1000);
-            countdown = String(Math.floor(seconds / 60)).padStart(2,'0') + ':' + String(seconds % 60).padStart(2,'0');
-            delay = Math.min(delay, remaining % 1000 || 1000);
-          }
-        }
-        detail = windows.restriction || '';
-        for (const lane of [entry, review]) {
-          if (Number.isFinite(lane?.nextAt) && lane.nextAt > now) delay = Math.min(delay, lane.nextAt - now);
-          if (lane?.observedAt && live(lane)) delay = Math.min(delay, lane.activeUntil-now);
-        }
-      }
-      if (label !== 'LIVE') detail = [telemetry.note, detail].filter(Boolean).join(' · ');
-      else if (!windows) detail = telemetry.note === 'Research cycle complete.' ? '' : telemetry.note;
-      if (windows && !workerAvailable && phase !== 'DISABLED') {
-        label = 'DEGRADED';
-        detail = [detail, 'Trading worker status unavailable.'].filter(Boolean).join(' · ');
-      }
-      // Older servers expose the entry boundary only. Never infer an active review.
-      if (!windows && phase === 'WAITING' && !/New entries paused|Trading worker unavailable/i.test(telemetry.note)) {
-        const remaining = telemetry.nextEntryAt - now;
-        if (remaining > 0) {
-          const seconds = Math.ceil(remaining / 1000);
-          title = 'Next AI trade analysis in';
-          countdown = String(Math.floor(seconds / 60)).padStart(2,'0') + ':' + String(seconds % 60).padStart(2,'0');
-          delay = Math.min(delay, remaining % 1000 || 1000);
-        }
-      }
-    } else if (label === 'STALE') detail = 'Research telemetry is stale. Showing last recorded events.';
-    else if (label === 'UNAVAILABLE') detail = 'Research feed unavailable. Retrying.' + (history.size ? ' Showing last recorded events.' : '');
+      if (capacityFresh) delay = Math.min(delay, cap.expiresAt - Date.now());
+      const live = lane => workerAvailable && lane && ['STARTED','RUNNING'].includes(lane.state) && Number.isFinite(lane.observedAt) && lane.observedAt <= now && Number.isFinite(lane.activeUntil) && now < lane.activeUntil;
+      const entry = windows?.entry, review = windows?.position_review;
+      const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
+      const researching = live(entry) && entry.eligible !== 0;
+      const assetEvent = [...history.values()].sort((a,b)=>timestamp(b.at)-timestamp(a.at)).find(row => row.category === 'AI' && timestamp(row.at) >= (entry?.observedAt ?? Infinity) && /^(?:[A-Z0-9]{2,30}USDT):.*(?:proposed a (?:LONG|SHORT)|entry assessment)/i.test(row.message));
+      const asset = assetEvent?.message.match(/^([A-Z0-9]{2,30}USDT):/i)?.[1];
+      const suffix = slots === null ? '' : ` – ${slots} slot${slots === 1 ? '' : 's'} available`;
+      if (!workerAvailable) { title = 'AI trading engine unavailable'; label = 'DEGRADED'; }
+      else if (reviewing && (!researching || review.observedAt >= entry.observedAt)) { title = 'AI monitoring open positions'; phase = 'REVIEWING'; }
+      else if (capacityFresh && slots === 0) title = 'AI monitoring – All position slots filled';
+      else if (phase === 'DISABLED' || windows?.entryPaused) title = 'AI entries temporarily blocked';
+      else if (researching) title = asset ? `AI analysing ${asset}${suffix}` : `AI researching next trade${suffix}`;
+      else if (entry?.state === 'BLOCKED' || entry?.state === 'FAILED' || entry?.state === 'UNAVAILABLE') title = 'AI entries temporarily blocked';
+      else if (entry?.state === 'NO_ELIGIBLE_WORK' || entry?.state === 'ALLOWANCE_REACHED' || entry?.eligible === 0) title = 'AI waiting for eligible candidates';
+      else if (entry?.state === 'WAITING' || entry?.state === 'COMPLETED' || entry?.state === 'PARTIAL') title = 'AI waiting for fresh market evidence';
+      else title = 'AI researching next trade' + suffix;
+      label = phase === 'DEGRADED' ? 'DEGRADED' : phase === 'DISABLED' ? 'DISABLED' : 'LIVE';
+      if (!workerAvailable) label = 'DEGRADED';
+      for (const lane of [entry, review]) if (lane?.observedAt && live(lane)) delay = Math.min(delay, lane.activeUntil-now);
+    }
     terminal.dataset.state = label;
     terminal.dataset.phase = phase;
     if (status.textContent !== label) status.textContent = label;
-    if (countdown) {
-      let digits = heading.querySelector('.home-terminal-countdown');
-      if (!digits || heading.firstChild?.textContent !== title + ' ') {
-        digits = document.createElement('span');
-        digits.className = 'home-terminal-countdown';
-        heading.replaceChildren(document.createTextNode(title + ' '), digits);
-      }
-      digits.textContent = countdown;
-    } else if (heading.textContent !== title) heading.textContent = title;
-    detail = present(detail);
-    if (note.textContent !== detail) note.textContent = detail;
-    note.hidden = !detail;
+    if (heading.textContent !== title) heading.textContent = title;
     if (current && active() && Number.isFinite(delay)) statusTimer = setTimeout(renderStatus, Math.max(1, delay));
   }
-
   function makeLine(row) {
     const element = document.createElement('li');
     const stamp = document.createElement('time');
@@ -499,6 +457,14 @@
     }, 1000);
   }
 
+  window.addEventListener('rrr-v4-home-position-snapshot', event => {
+    const data = event.detail?.data;
+    const inventory = event.detail?.retainedPositions ?? data?.open_positions;
+    const items = inventory?.items;
+    const served = timestamp(data?.served_at), expires = timestamp(inventory?.expires_at);
+    positionSnapshot = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' && Number.isInteger(data.position_limit) && data.position_limit > 0 && typeof data.entry_capacity_available === 'boolean' && inventory?.verified_inventory === true && Array.isArray(items) && Number.isFinite(served) && Number.isFinite(expires) && Date.now() < expires ? {positionLimit:data.position_limit,entryCapacityAvailable:data.entry_capacity_available,expiresAt:expires} : null;
+    renderStatus();
+  });
   new MutationObserver(sync).observe(terminal, {attributes: true, attributeFilter: ['hidden']});
   for (const event of ['wheel', 'touchstart', 'pointerdown']) {
     viewport.addEventListener(event, manualScroll, {passive: true});
