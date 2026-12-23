@@ -101,6 +101,19 @@ async function scenario({failure=false,tickerMissing=false,tickerExpired=false,c
    for(const tf of ['5m','15m'])Object.assign(sample.frames[tf],{bullish:3,bearish:1});
    for(const tf of ['5m','15m'])Object.assign(sample.display_momentum[tf],{median_pct:2,delta_pp:1,improving_pct:75,deteriorating_pct:0});
    emit();assert.equal(title(),'BEARISH MARKET - MIXED MOMENTUM');assert.equal(tone(),'mixed');
+   for(const tf of ['5m','15m','1h','4h']){
+     Object.assign(sample.frames[tf],{bullish:1,bearish:3});
+     Object.assign(sample.display_momentum[tf],{median_pct:-2,delta_pp:0,improving_pct:25,deteriorating_pct:25});
+   }
+   emit();assert.equal(title(),'BEARISH MARKET - MIXED MOMENTUM','opposing returns alone do not establish weakening momentum');
+   for(const tf of ['5m','15m']){
+     Object.assign(sample.display_momentum[tf],{delta_pp:1,improving_pct:75,deteriorating_pct:0});
+   }
+   emit();assert.equal(title(),'BEARISH MARKET - MOMENTUM WEAKENING','paired historical changes support weakening momentum');
+   for(const tf of ['5m','15m']){
+     Object.assign(sample.frames[tf],{bullish:3,bearish:1});
+     Object.assign(sample.display_momentum[tf],{median_pct:2,delta_pp:1,improving_pct:75,deteriorating_pct:0});
+   }
    Object.assign(sample.frames['1h'],{bullish:3,bearish:1});
    Object.assign(sample.display_momentum['1h'],{median_pct:2,delta_pp:1,improving_pct:75,deteriorating_pct:0});
    emit();assert.equal(title(),'POTENTIAL BULLISH REVERSAL');assert.equal(tone(),'mixed');

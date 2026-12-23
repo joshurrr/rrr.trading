@@ -224,7 +224,7 @@
     if(changes[0]===direction&&directions[0]===direction&&count(changes,direction)>count(changes,opposite)){
       return [direction,broad+' - MOMENTUM STRENGTHENING',note];
     }
-    if(count(changes,opposite)>count(changes,direction)||count(directions,opposite)>count(directions,direction)){
+    if(count(changes,opposite)>count(changes,direction)){
       return ['mixed',broad+' - MOMENTUM WEAKENING',note];
     }
     return ['mixed',broad+' - MIXED MOMENTUM',note];
