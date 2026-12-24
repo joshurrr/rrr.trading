@@ -60,12 +60,27 @@ const path = require('node:path');
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
     assert.equal(await page.locator('.home-terminal-status').textContent(),'DEGRADED');
 
+    snapshot.entry_capacity={version:'live-entry-capacity-v1',availability:'STALE',reason:'capacity_evidence_expired',
+      position_limit:3,occupied_slots:3,inventory_as_of:at(-1000),inventory_expires_at:at(60000)};
+    snapshot.open_positions.items=[{}, {}, {}];
+    snapshot.open_positions.as_of=at(-1000);
+    snapshot.open_positions.expires_at=at(60000);
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring – 3 of 3 positions filled');
+    assert.equal(await page.locator('.home-terminal-status').textContent(),'LIVE');
+
+    snapshot.open_positions.expires_at=at(-1);
+    snapshot.entry_capacity.inventory_expires_at=at(-1);
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
+    assert.equal(await page.locator('.home-terminal-status').textContent(),'DEGRADED');
+
     await page.evaluate(() => {window.telemetry.phase='DEGRADED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
     await page.evaluate(() => {window.telemetry.phase='DISABLED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI trading paused');
-    console.log('PASS: production-shaped capacity pause, live full capacity, available slots, reserved slots, stale capacity, operational failure, manual pause, and FILTER/STATUS deduplication.');
+    console.log('PASS: production-shaped capacity pause, live full capacity, stale capacity with verified full inventory, stale inventory rejection, available slots, reserved slots, operational failure, manual pause, and FILTER/STATUS deduplication.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

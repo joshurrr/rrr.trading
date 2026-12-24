@@ -198,9 +198,10 @@
       const windows = telemetry.windows;
       const workerAvailable = windows?.workerAvailable && (!worker || (worker.state === 'CURRENT' && now < worker.expiresAt));
       const cap = positionSnapshot;
-      const capacityFresh = cap && cap.expiresAt > Date.now();
+      const capacityFresh = cap?.capacityCurrent === true && cap.expiresAt > Date.now();
+      const verifiedInventoryFull = cap?.verifiedInventoryFull === true && cap.expiresAt > Date.now();
       const slots = capacityFresh ? cap.availableSlots : null;
-      if (capacityFresh) delay = Math.min(delay, cap.expiresAt - Date.now());
+      if (capacityFresh || verifiedInventoryFull) delay = Math.min(delay, cap.expiresAt - Date.now());
       const live = lane => workerAvailable && lane && ['STARTED','RUNNING'].includes(lane.state) && Number.isFinite(lane.observedAt) && lane.observedAt <= now && Number.isFinite(lane.activeUntil) && now < lane.activeUntil;
       const entry = windows?.entry, review = windows?.position_review;
       const reviewing = live(review) && review.state === 'RUNNING' && review.eligible > 0;
@@ -212,10 +213,10 @@
       else if (!workerAvailable || phase === 'DEGRADED' ||
           (windows?.entryPaused && !capacityPause) ||
           ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state) ||
-          (capacityPause && (!capacityFresh || slots !== 0))) {
+          (capacityPause && !(fullCapacity || verifiedInventoryFull))) {
         title = 'AI entries temporarily blocked'; phase = 'DEGRADED';
       }
-      else if (capacityPause || fullCapacity) {
+      else if (capacityPause || fullCapacity || verifiedInventoryFull) {
         title = `AI monitoring – ${cap.occupiedSlots} of ${cap.positionLimit} positions filled`;
       }
       else if (reviewing && (!researching || review.observedAt >= entry.observedAt)) { title = 'AI monitoring open positions'; phase = 'REVIEWING'; }
@@ -482,20 +483,34 @@
     const expires = timestamp(capacity?.expires_at);
     const inventoryObserved = timestamp(inventory?.as_of);
     const inventoryExpires = timestamp(inventory?.expires_at);
-    const consistent = Number.isInteger(capacity?.position_limit) && capacity.position_limit > 0 &&
+    const verifiedInventory = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' &&
+      inventory?.availability === 'AVAILABLE' && inventory.verified_inventory === true &&
+      Array.isArray(inventory.items) && Number.isFinite(inventoryObserved) &&
+      inventoryObserved <= Date.now() && Date.now() < inventoryExpires;
+    const validPositionLimit = Number.isInteger(capacity?.position_limit) && capacity.position_limit > 0;
+    const inventoryCountMatches = Number.isInteger(capacity?.occupied_slots) && capacity.occupied_slots >= 0 &&
+      verifiedInventory && inventory.items.length === capacity.occupied_slots;
+    const consistent = validPositionLimit &&
       Number.isInteger(capacity?.occupied_slots) && capacity.occupied_slots >= 0 &&
       Number.isInteger(capacity?.reserved_slots) && capacity.reserved_slots >= 0 &&
       Number.isInteger(capacity?.available_slots) && capacity.available_slots >= 0 &&
       capacity.occupied_slots + capacity.reserved_slots + capacity.available_slots === capacity.position_limit &&
-      inventory?.availability === 'AVAILABLE' && inventory.verified_inventory === true &&
-      Array.isArray(inventory.items) && inventory.items.length === capacity.occupied_slots &&
-      Number.isFinite(inventoryObserved) && inventoryObserved <= Date.now() && Date.now() < inventoryExpires;
-    positionSnapshot = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' &&
-      capacity?.version === 'live-entry-capacity-v1' && capacity.availability === 'CURRENT' && consistent &&
+      inventoryCountMatches;
+    const currentCapacity = capacity?.version === 'live-entry-capacity-v1' &&
+      capacity.availability === 'CURRENT' && consistent &&
       Number.isFinite(capacityObserved) && capacityObserved <= Date.now() &&
-      Number.isFinite(expires) && Date.now() < expires ? {
+      Number.isFinite(expires) && Date.now() < expires;
+    const verifiedFullInventory = capacity?.version === 'live-entry-capacity-v1' &&
+      capacity.availability === 'STALE' && validPositionLimit && inventoryCountMatches &&
+      capacity.occupied_slots === capacity.position_limit &&
+      timestamp(capacity.inventory_as_of) === inventoryObserved &&
+      timestamp(capacity.inventory_expires_at) === inventoryExpires;
+    positionSnapshot = currentCapacity || verifiedFullInventory ? {
         positionLimit:capacity.position_limit, occupiedSlots:capacity.occupied_slots,
-        reservedSlots:capacity.reserved_slots, availableSlots:capacity.available_slots, expiresAt:expires,
+        reservedSlots:currentCapacity ? capacity.reserved_slots : null,
+        availableSlots:currentCapacity ? capacity.available_slots : null,
+        capacityCurrent:currentCapacity, verifiedInventoryFull:verifiedFullInventory,
+        expiresAt:currentCapacity ? expires : inventoryExpires,
       } : null;
     renderStatus();
   });
