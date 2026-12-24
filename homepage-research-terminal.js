@@ -9,14 +9,15 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const heading = terminal.querySelector('#home-terminal-title');
-  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
+  const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'TECHNICAL', 'NEWS', 'MONITOR', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
     'MARKET', 'POSITION', 'REVIEW', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
   const aliases = new Map([
-    ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['TECHNICAL', 'ANALYSIS'],
-    ['MOMENTUM', 'ANALYSIS'], ['BREAKOUT', 'ANALYSIS'], ['RANKING', 'RANK'], ['SOL', 'AI'],
+    ['DISCOVERY', 'SCAN'], ['SCREENING', 'FILTER'], ['ANALYSIS', 'TECHNICAL'],
+    ['MOMENTUM', 'TECHNICAL'], ['BREAKOUT', 'TECHNICAL'], ['RANKING', 'RANK'],
   ]);
-  const present = text => window.AITerminology?.present(text) ?? text.replace(/\bSOL\b/g, 'AI');
+  const present = text => (window.AITerminology?.present(text) ?? text)
+    .replace(/\bSOL(?:USDT)?\b/g, 'SOLANA').replace(/\b([A-Z0-9]{1,30})USDT\b/g, '$1');
   const time = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
@@ -55,7 +56,7 @@
   const latest = rows => rows.reduce((a, b) => timestamp(a.at) >= timestamp(b.at) ? a : b);
   const derived = (key, rows, category, message) => ({key, row:{at:latest(rows).at, category, message, completed:true}});
   const summarize = rows => {
-    const output = [], windows = new Map(), technical = new Map(), statuses = new Map(), breadth = new Map();
+    const output = [], windows = new Map(), activity = new Map(), statuses = new Map(), breadth = new Map();
     const retain = (key, row) => output.push({key,row});
     const bucket = (map, key) => { if (!map.has(key)) map.set(key, []); return map.get(key); };
     const capacityNotice = value => /Entry deferred because position capacity was reached\.?/i.test(value || '');
@@ -84,14 +85,26 @@
           (row.category === 'REJECTED' && /chose NO TRADE/i.test(msg))) {
         bucket(windows, win).push(row); continue;
       }
-      if (row.category === 'ANALYSIS' && (/Calculated EMA|Mapped swing|Measured momentum|Timeframe signals|Measured price volatility|Evaluated relative volume|Prepared technical evidence|technical evidence for \d+/.test(msg))) {
-        bucket(technical, row.at).push(row); continue;
+      if (row.category === 'TECHNICAL') {
+        if (/^Market context · 15m Bybit breadth:/i.test(msg)) {
+          const key = JSON.stringify(['MARKET', win]);
+          breadth.set(key,{...row,category:'MARKET',message:msg.replace(/^Market context · /i,'')}); continue;
+        }
+        if (/^(?:Prepared technical evidence|Calculated EMA|Mapped swing|Measured momentum|Timeframe signals|Measured price volatility|Evaluated relative volume|The worker gathered technical evidence)/i.test(msg)) continue;
+        const asset = msg.match(/^([A-Z0-9]{1,30}):/)?.[1];
+        const key = JSON.stringify([row.category,asset || msg]);
+        const prior = activity.get(key);
+        if (!prior || timestamp(row.at) > timestamp(prior.at)) activity.set(key, row);
+        continue;
       }
-      if (row.category === 'ANALYSIS' && /RSI divergence|continuation signal|breakout reference|breakout signal/i.test(msg)) {
-        bucket(windows, win).push(row); continue;
+      if (['NEWS','MONITOR'].includes(row.category)) {
+        const key = JSON.stringify([row.category,msg]);
+        const prior = activity.get(key);
+        if (!prior || timestamp(row.at) > timestamp(prior.at)) activity.set(key, row);
+        continue;
       }
-      if ((row.category === 'ANALYSIS' && /Market context/.test(msg)) ||
-          (row.category === 'MARKET' && /^\d+m Bybit breadth:/i.test(msg))) {
+      if (row.category === 'ANALYSIS' && /Market context/.test(msg) ||
+          (row.category === 'MARKET' && (/^\d+m Bybit breadth:/i.test(msg) || /^Crypto breadth:/i.test(msg)))) {
         const key = JSON.stringify([row.category, win]);
         breadth.set(key,row); continue;
       }
@@ -168,13 +181,7 @@
         retain('patterns:'+win,derived('patterns:'+win,patterns,'ANALYSIS',kinds.join(', ')+': '+patterns.length+' observation'+(patterns.length===1?'':'s')+(names.length?' across '+names.join(', '):'')+'.'+(confirmed?' Confirmed breakout signals: '+confirmed+'.':'')+caution).row);
       }
     }
-    for (const [at, items] of technical) {
-      const instruments = [...new Set(items.flatMap(r=>[...r.message.matchAll(/(?:for|across|on) ([A-Z0-9]{1,30}USDT)/g)].map(m=>m[1])))];
-      const counts = items.map(r=>r.message.match(/(?:for|across|on) (\d+) instruments?/i)?.[1]).filter(Boolean).map(Number);
-      const count = instruments.length || Math.max(0,...counts);
-      retain('technical:'+at,derived('technical:'+at,items,'ANALYSIS',
-        'Technical evidence: '+(count||'multiple')+' instrument'+(count===1?'':'s')+' · '+[...new Set(items.map(r=>/EMA|RSI/.test(r.message)?'indicators':/swing/.test(r.message)?'levels':/momentum/.test(r.message)?'momentum':/volatility|ATR/.test(r.message)?'volatility':/volume/.test(r.message)?'volume':/Timeframe/.test(r.message)?'timeframes':'analysis'))].join(', ')+'.').row);
-    }
+    for (const [key,row] of activity) retain('activity:'+key,row);
     for (const row of breadth.values()) retain('breadth:'+row.message,row);
     for (const [key, items] of statuses) {
       const row=derived(key,items,'STATUS',items[0].message+(items.length>1?' (repeated '+items.length+' times).':'' )).row;

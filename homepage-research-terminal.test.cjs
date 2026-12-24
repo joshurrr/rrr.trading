@@ -81,6 +81,40 @@ const path = require('node:path');
     await page.evaluate(() => {window.telemetry.phase='DISABLED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI trading paused');
-    console.log('PASS: production-shaped capacity pause, live full capacity, stale capacity with verified full inventory, stale inventory rejection, available slots, reserved slots, operational failure, manual pause, and FILTER/STATUS deduplication.');
+
+    const feedPage = await browser.newPage();
+    await feedPage.setContent('<article id="home-research-terminal"><span class="home-terminal-status"></span><div class="home-terminal-viewport"><ol class="home-terminal-events"></ol></div><p class="home-terminal-empty"></p><h3 id="home-terminal-title"></h3></article>');
+    await feedPage.evaluate(() => {
+      window.matchMedia = () => ({matches:true});
+      window.fetch = async () => new Response(JSON.stringify(window.telemetry));
+    });
+    const activityEvents = [
+      {at:at(-8000),category:'TECHNICAL',message:'DOGEUSDT: Potential bullish breakout reference detected; awaiting confirmation.'},
+      {at:at(-7000),category:'TECHNICAL',message:'DOGEUSDT: Uptrend observed. Bullish momentum observed. Potential breakout reference detected; awaiting confirmation.'},
+      {at:at(-6000),category:'ANALYSIS',message:'Calculated EMA, RSI and ATR across 4 instruments.'},
+      {at:at(-5000),category:'NEWS',message:'SOLUSDT: No material new developments detected.'},
+      {at:at(-4000),category:'MONITOR',message:'SOLUSDT: Open long position. Price below entry.'},
+      {at:at(-3000),category:'AI',message:'BTCUSDT: AI assessment found no suitable entry.'},
+      {at:at(-2000),category:'STATUS',message:'RRR Guardian reported partial coverage.'},
+    ];
+    await feedPage.evaluate(({events,served,expires}) => {
+      window.telemetry={version:'live-research-activity-v1',mode:'bybit_live',read_only:true,availability:'CURRENT',
+        served_at:served,expires_at:expires,poll_interval_seconds:15,phase:'RESEARCHING',events,
+        assessment_windows:{worker_available:true,entry:{state:'WAITING',observed_at:served,active_until:expires,eligible:0},
+          position_review:{state:'WAITING',observed_at:served,active_until:expires,eligible:0}}};
+    }, {events:activityEvents,served:at(0),expires:at(60000)});
+    await feedPage.addScriptTag({path:path.join(__dirname,'homepage-research-terminal.js')});
+    await feedPage.waitForFunction(()=>document.querySelectorAll('.home-terminal-message').length===5);
+    assert.deepEqual(await feedPage.locator('.home-terminal-category').allTextContents(),
+      ['STATUS','AI','MONITOR','NEWS','TECHNICAL']);
+    assert.deepEqual(await feedPage.locator('.home-terminal-message').allTextContents(), [
+      'RRR Guardian reported partial coverage.',
+      'BTC: AI assessment found no suitable entry.',
+      'SOLANA: Open long position. Price below entry.',
+      'SOLANA: No material new developments detected.',
+      'DOGE: Uptrend observed. Bullish momentum observed. Potential breakout reference detected; awaiting confirmation.',
+    ]);
+    assert.equal((await feedPage.locator('.home-terminal-content').allTextContents()).some(value=>/SOL AI|LUNA|GPT/i.test(value)),false);
+    console.log('PASS: dynamic capacity and status handling; meaningful asset-specific technical, news, monitoring and AI wording; deduplication; legacy noise filtering; operational warning retention.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
