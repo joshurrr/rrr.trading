@@ -35,12 +35,13 @@ test('mixed inventory renders crypto only and preserves the account snapshot',as
     'home-position-time','home-market-position-count'].map(id=>[id,new Element(id)]));
   const document={hidden:false,getElementById:id=>ids.get(id)||null,createElement:tag=>new Element(tag),
     createDocumentFragment:()=>new Element('fragment'),addEventListener(){}};
-  const events=[];let refresh,elapsed=0;
+  const events=[],stored=new Map();let refresh,elapsed=0;
   const skewedDate=class extends Date {static now(){return now-43200000+elapsed;}};
   const window={MarketContext:context,dispatchEvent:e=>events.push(e),addEventListener(){},matchMedia:()=>({matches:true})};
   const sandbox={window,document,Date:skewedDate,Intl,AbortSignal,performance:{now:()=>elapsed},AbortController,CustomEvent:class {
     constructor(type,options){this.type=type;this.detail=options.detail;}
   },setInterval:fn=>{refresh=fn;},setTimeout,clearTimeout,
+    localStorage:{getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value)},
     fetch:async url=>url.endsWith('asset-catalogue')?{ok:true,json:async()=>cat}:{ok:false}};
   vm.runInNewContext(script,sandbox);
   await new Promise(r=>setImmediate(r));
@@ -64,8 +65,8 @@ test('mixed inventory renders crypto only and preserves the account snapshot',as
   assert.match(ids.get('home-market-position-count').textContent,/classification stale/i);
   elapsed=720000;
   await refresh();
-  assert.match(list.children[0].textContent,/classification unavailable/);
-  assert.match(ids.get('home-market-position-count').textContent,/Unavailable/);
+  assert.equal(list.children[0].dataset.positionKey,'BTCUSDT');
+  assert.match(ids.get('home-market-position-count').textContent,/classification stale/i);
   sandbox.fetch=async()=>({ok:true,json:async()=>({...cat,observed_at:iso(720000),served_at:iso(720000),valid_until:iso(840000)})});
   await refresh();
   assert.equal(list.children[0].dataset.positionKey,'BTCUSDT');

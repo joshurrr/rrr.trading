@@ -17,6 +17,26 @@ const unverified=validate({version:'live-read-api-v1',mode:'bybit_live',served_a
   completed_trades:{availability:'UNAVAILABLE',items:[]}});
 assert.equal(unverified.data.open_positions.items.length,0,'unverified position row is not accepted as inventory');
 {
+  const prior=globalThis.localStorage,values=new Map();
+  globalThis.localStorage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
+  try{
+    const cache=new Cache(()=>now),opened=iso(now-60000);
+    const position={...livePosition,entered_at:null};
+    const payload={version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now),
+      open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,
+        as_of:iso(now-1000),items:[position]},completed_trades:{availability:'UNAVAILABLE',items:[]}};
+    assert.equal(cache.accept(payload),true);
+    const reloaded=new Cache(()=>now);reloaded.fail({state:'NETWORK_ERROR'});
+    const retained=reloaded.display();
+    assert.equal(retained.data.mode,'bybit_live');
+    assert.equal(retained.retainedPositions.items[0].symbol,'BTCUSDT');
+    assert.equal(retained.diagnostics.display,'RETAINED');
+    const closed={...payload,served_at:iso(now+1),open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,as_of:iso(now),items:[]}};
+    assert.equal(cache.accept(closed),true);
+    assert.equal(JSON.parse(values.get('rrr-public-verified-live-inventory-v1')).positions.items.length,0);
+  }finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
+}
+{
   const cache=new Cache(()=>now);
   const opened=iso(now-60000),original={source:'BYBIT_LIVE',decision:'HOLD',evaluated_at:iso(now-30000),
     fresh_until:iso(now+1000),reasoning:'Verified BTC review'};

@@ -3,6 +3,7 @@
 ((scope) => {
   const MAX_AGE_MS=120000;
   const MAX_RETENTION_MS=600000; // Two full five-minute live reconciliation windows.
+  const INVENTORY_CACHE_KEY='rrr-public-verified-live-inventory-v1';
   const stamp=v=>typeof v==='string' && /(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))?Date.parse(v):null;
   const number=v=>(typeof v==='number'||typeof v==='string'&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v))&&Number.isFinite(Number(v))?Number(v):null;
   const fields=['wallet_balance','equity','realized_pnl','unrealized_pnl','entry_fees_paid','exit_fees_paid'];
@@ -106,7 +107,11 @@
     const wallet=walletView(data.wallet,served),positions=positionsView(data.open_positions,served),trades=tradesView(data.completed_trades,served,wallet.data);
     return {data:{...data,wallet:wallet.data,open_positions:positions.data,completed_trades:trades.data},sections:{wallet:wallet.state,open_positions:positions.state,completed_trades:trades.state},served,source:stamp(wallet.data.as_of),revision:Number.isInteger(wallet.data.revision)?wallet.data.revision:null};
   }  class Cache {
-    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;this.liveInventoryAt=null;this.liveReviews=new Map();}
+    constructor(clock=()=>globalThis.performance?.now?.()??Date.now()){this.clock=clock;this.saved=null;this.lastSuccess=null;this.lastSuccessWall=null;this.serverTime=null;this.error=null;this.sections=null;this.highWater=null;this.lastInventory=null;this.liveInventoryAt=null;this.liveReviews=new Map();
+      try{const saved=JSON.parse(globalThis.localStorage?.getItem(INVENTORY_CACHE_KEY));const age=Date.now()-saved?.saved_at;
+        if(Number.isFinite(age)&&age>=0&&age<MAX_RETENTION_MS&&saved.mode==='bybit_live'&&saved.positions?.verified_inventory===true&&saved.positions.inventory_availability==='AVAILABLE')
+          this.lastInventory={at:this.clock()-age,mode:saved.mode,positions:saved.positions};
+      }catch{/* Browser storage is optional; live API evidence remains authoritative. */}}
     accept(data,diagnostics={}) {
       const now=this.clock(),result=validate(data),previous=this.highWater;
       if(result.fatal){this.fail({state:'VALIDATION_FAILED',reason:result.fatal,...diagnostics,response_snapshot_timestamp:data?.served_at||null,response_generation:data?.wallet?.revision??null,response_correlation_id:data?.snapshot?.request_id||diagnostics.correlation_id||null});return false;}
@@ -185,8 +190,10 @@
       }
       this.saved=structuredClone(result.data);this.sections=result.sections;this.lastSuccess=now;this.lastSuccessWall=new Date().toISOString();this.serverTime=result.served;this.error=null;
       if(this.saved.open_positions.availability!=='UNAVAILABLE'&&(!live||
-        (inventory.verified_inventory===true&&inventory.inventory_availability==='AVAILABLE'&&inventory.availability==='AVAILABLE')))
+        (inventory.verified_inventory===true&&inventory.inventory_availability==='AVAILABLE'&&inventory.availability==='AVAILABLE'))){
         this.lastInventory={at:now,mode:this.saved.mode,positions:this.saved.open_positions};
+        if(live)try{globalThis.localStorage?.setItem(INVENTORY_CACHE_KEY,JSON.stringify({saved_at:Date.now(),mode:this.saved.mode,positions:this.saved.open_positions}));}catch{/* Keep the in-memory verified inventory. */}
+      }
       this.highWater={served:result.served,source:result.source,revision:result.revision};return true;
     }
     fail(error){this.error=error;}
@@ -196,7 +203,10 @@
       if(this.saved&&elapsed>=retention)this.saved=null;
       const inventoryRetention=this.lastInventory?.mode==='bybit_live'?MAX_RETENTION_MS:MAX_AGE_MS;
       if(this.lastInventory&&now-this.lastInventory.at>=inventoryRetention)this.lastInventory=null;
-      const data=this.saved?structuredClone(this.saved):null;
+      let data=this.saved?structuredClone(this.saved):null;
+      if(!data&&this.lastInventory?.mode==='bybit_live')data={version:'live-read-api-v1',mode:'bybit_live',
+        served_at:this.lastInventory.positions.as_of,open_positions:{...this.lastInventory.positions,availability:'UNAVAILABLE',inventory_availability:'UNAVAILABLE'},
+        wallet:{availability:'UNAVAILABLE'},completed_trades:{availability:'UNAVAILABLE',items:[]}};
       if(data&&elapsed>=MAX_AGE_MS&&data.mode==='bybit_live'){
         const inventory=data.open_positions;
         if(inventory?.verified_inventory===true&&inventory.inventory_availability==='AVAILABLE'){

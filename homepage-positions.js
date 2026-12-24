@@ -48,7 +48,9 @@
   // Retain instrument classifications only, never extend exchange evidence deadlines.
   const classificationGraceMs=600000;
   const catalogueNow=()=>catalogue?stamp(catalogue.served_at)+Math.max(0,performance.now()-catalogueReceived):sourceNow();
-  const catalogueUsable=()=>catalogue && catalogueNow()<stamp(catalogue.valid_until)+classificationGraceMs;
+  const catalogueCacheKey='rrr-home-asset-catalogue-v1';
+  let cataloguePersisted=false;
+  const catalogueUsable=()=>catalogue && (cataloguePersisted||catalogueNow()<stamp(catalogue.valid_until)+classificationGraceMs);
   const catalogueCurrent=()=>catalogue && catalogue.status!=='STALE' &&
     stamp(catalogue.source_at)<=stamp(catalogue.observed_at) &&
     stamp(catalogue.observed_at)<=stamp(catalogue.served_at) && stamp(catalogue.valid_until)>catalogueNow();
@@ -61,6 +63,12 @@
       /^[A-Z0-9]{1,30}USDT$/.test(a.instrument_id||'') && a.symbol===a.instrument_id &&
       typeof a.asset_class==='string' && a.exchange_status==='Trading') &&
     new Set(c.assets.map(a=>a.instrument_id)).size===c.assets.length;
+  try{
+    const saved=JSON.parse(localStorage.getItem(catalogueCacheKey));
+    if(saved?.saved_at<=Date.now()&&Date.now()-saved.saved_at<7*24*60*60*1000&&validCatalogue(saved.catalogue)){
+      catalogue=saved.catalogue;catalogueReceived=performance.now();cataloguePersisted=true;
+    }
+  }catch{/* Browser storage is optional; current API evidence still renders normally. */}
   const matchingAsset=(position,asset)=>{
     const identity=position?.identity||position;
     return identity?.exchange===asset.exchange && identity?.instrument_type===asset.instrument_type &&
@@ -76,7 +84,8 @@
         (!Number.isFinite(latestDiagnostics.estimated_server_time_ms)||stamp(data.served_at)<=sourceNow()+30000) &&
         stamp(data.valid_until)>stamp(data.observed_at) &&
         (!catalogue || stamp(data.observed_at)>=stamp(catalogue.observed_at))) {
-        catalogue=data;catalogueReceived=performance.now();
+        catalogue=data;catalogueReceived=performance.now();cataloguePersisted=false;
+        try{localStorage.setItem(catalogueCacheKey,JSON.stringify({saved_at:Date.now(),catalogue:data}));cataloguePersisted=true;}catch{/* Keep the in-memory classification. */}
       }
     }catch{/* Keep the last validated classification until its grace period ends. */}
     finally{
