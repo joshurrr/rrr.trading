@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const fs = require('node:fs');
 const path = require('node:path');
 
 (async () => {
@@ -8,48 +7,65 @@ const path = require('node:path');
   try {
     const page = await browser.newPage();
     await page.setContent('<article id="home-research-terminal"><span class="home-terminal-status"></span><div class="home-terminal-viewport"><ol class="home-terminal-events"></ol></div><p class="home-terminal-empty"></p><h3 id="home-terminal-title"></h3></article>');
-    let telemetry;
     await page.evaluate(() => {
       window.matchMedia = () => ({matches:true});
       window.fetch = async () => new Response(JSON.stringify(window.telemetry));
     });
     const now = Date.now();
     const at = offset => new Date(now + offset).toISOString();
-    telemetry = {version:'live-research-activity-v1',mode:'bybit_live',read_only:true,availability:'CURRENT',
+    const telemetry = {version:'live-research-activity-v1',mode:'bybit_live',read_only:true,availability:'CURRENT',
       served_at:at(0),expires_at:at(60000),poll_interval_seconds:15,phase:'RESEARCHING',
       assessment_windows:{worker_available:true,positions_expires_at:at(60000),open_positions:3,
         entry:{state:'RUNNING',observed_at:at(-1000),active_until:at(30000),eligible:1},
         position_review:{state:'WAITING',observed_at:at(-1000),active_until:at(30000),eligible:0}},
-      events:[0,1].map(i=>({at:at(-2000+i),category:'FILTER',message:'Entry window · Entry deferred because position capacity was reached.'}))};
+      events:[
+        {at:at(-2000),category:'FILTER',message:'Entry window · Entry deferred because position capacity was reached.'},
+        {at:at(-1000),category:'STATUS',message:'Entry deferred because position capacity was reached.'},
+        {at:at(0),category:'FILTER',message:'Entry window · Entry deferred because position capacity was reached.'},
+      ]};
     await page.evaluate(value => {window.telemetry=value;}, telemetry);
     await page.addScriptTag({path:path.join(__dirname,'homepage-research-terminal.js')});
     const snapshot = {version:'live-read-api-v1',mode:'bybit_live',served_at:at(0),
-      entry_capacity:{version:'live-entry-capacity-v1',availability:'CURRENT',position_limit:4,
-        occupied_slots:2,reserved_slots:1,available_slots:1,as_of:at(-1000),expires_at:at(60000)}};
-    await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade — 1 slot available');
-    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:2,reserved_slots:0,available_slots:2,position_limit:4};
-    await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade — 2 slots available');
-    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:2,reserved_slots:1,available_slots:0,position_limit:3};
+      open_positions:{availability:'AVAILABLE',verified_inventory:true,as_of:at(-1000),expires_at:at(60000),items:[{}, {}]},
+      entry_capacity:{version:'live-entry-capacity-v1',availability:'CURRENT',position_limit:3,
+        occupied_slots:2,reserved_slots:0,available_slots:1,as_of:at(-1000),expires_at:at(60000)}};
+    const publish = () => page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade – 1 slot available');
+    assert.equal(await page.locator('.home-terminal-status').textContent(),'LIVE');
+
+    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:1,available_slots:2};
+    snapshot.open_positions.items=[{}];
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI researching next trade – 2 slots available');
+
+    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:3,available_slots:0};
+    snapshot.open_positions.items=[{}, {}, {}];
     await page.evaluate(() => {
       window.telemetry.assessment_windows.entry_paused=true;
       window.telemetry.assessment_windows.entry_restriction_code='MAX_POSITIONS_REACHED';
     });
-    await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring open trades — all 3 slots filled');
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring – 3 of 3 positions filled');
     assert.equal(await page.locator('.home-terminal-status').textContent(),'LIVE');
-    assert.deepEqual(await page.locator('.home-terminal-message').allTextContents(),['Position capacity is full. Monitoring open trades.']);
+    assert.deepEqual(await page.locator('.home-terminal-message').allTextContents(),['Position capacity is full or reserved. Monitoring open trades.']);
+
+    snapshot.entry_capacity={...snapshot.entry_capacity,occupied_slots:2,reserved_slots:1};
+    snapshot.open_positions.items=[{}, {}];
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring – 2 of 3 positions filled');
+
     snapshot.entry_capacity={...snapshot.entry_capacity,availability:'STALE',expires_at:at(-1)};
-    await page.evaluate(data => window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})), snapshot);
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring open trades — capacity details unavailable');
+    await publish();
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
+    assert.equal(await page.locator('.home-terminal-status').textContent(),'DEGRADED');
+
     await page.evaluate(() => {window.telemetry.phase='DEGRADED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
-    await page.waitForFunction(()=>document.querySelector('.home-terminal-status').textContent === 'DEGRADED');
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
     await page.evaluate(() => {window.telemetry.phase='DISABLED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI trading paused');
-    await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;});
-    console.log('PASS: capacity wording, consecutive activity deduplication, and manual pause precedence.');
+    console.log('PASS: production-shaped capacity pause, live full capacity, available slots, reserved slots, stale capacity, operational failure, manual pause, and FILTER/STATUS deduplication.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

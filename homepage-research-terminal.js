@@ -62,14 +62,13 @@
     const compacted = [];
     for (const row of rows) {
       const previous = compacted.at(-1);
-      if (previous?.category === row.category && ['STATUS','FILTER'].includes(row.category) &&
-          capacityNotice(row.message) &&
-          row.message === previous.message) compacted[compacted.length-1] = row;
+      if (previous && capacityNotice(previous.message) && capacityNotice(row.message))
+        compacted[compacted.length-1] = row;
       else compacted.push(row);
     }
     for (const row of compacted) {
       if (['STATUS','FILTER'].includes(row.category) && capacityNotice(row.message)) {
-        retain('capacity-filled', {...row, message:'Position capacity is full. Monitoring open trades.'}); continue;
+        retain('capacity-filled', {...row, message:'Position capacity is full or reserved. Monitoring open trades.'}); continue;
       }
       const win = windowKey(row), msg = row.message;
       if (/protection|protective stop|reconcil|failed live checks|worker unavailable/i.test(msg) &&
@@ -208,17 +207,16 @@
       const researching = live(entry) && entry.eligible !== 0;
       const capacityPause = windows?.entryPaused && windows.entryRestrictionCode === 'MAX_POSITIONS_REACHED';
       const fullCapacity = capacityFresh && slots === 0;
-      const suffix = slots === null ? ' — slot availability unknown' : ` — ${slots} slot${slots === 1 ? '' : 's'} available`;
+      const suffix = slots === null ? ' – slot availability unknown' : ` – ${slots} slot${slots === 1 ? '' : 's'} available`;
       if (phase === 'DISABLED') title = 'AI trading paused';
       else if (!workerAvailable || phase === 'DEGRADED' ||
           (windows?.entryPaused && !capacityPause) ||
-          ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state)) {
+          ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state) ||
+          (capacityPause && (!capacityFresh || slots !== 0))) {
         title = 'AI entries temporarily blocked'; phase = 'DEGRADED';
       }
       else if (capacityPause || fullCapacity) {
-        title = capacityFresh
-          ? `AI monitoring open trades — all ${cap.positionLimit} slots filled`
-          : 'AI monitoring open trades — capacity details unavailable';
+        title = `AI monitoring – ${cap.occupiedSlots} of ${cap.positionLimit} positions filled`;
       }
       else if (reviewing && (!researching || review.observedAt >= entry.observedAt)) { title = 'AI monitoring open positions'; phase = 'REVIEWING'; }
       else if (researching) title = `AI researching next trade${suffix}`;
@@ -479,14 +477,22 @@
   window.addEventListener('rrr-v4-home-position-snapshot', event => {
     const data = event.detail?.data;
     const capacity = data?.entry_capacity;
+    const inventory = data?.open_positions;
+    const capacityObserved = timestamp(capacity?.as_of);
     const expires = timestamp(capacity?.expires_at);
+    const inventoryObserved = timestamp(inventory?.as_of);
+    const inventoryExpires = timestamp(inventory?.expires_at);
     const consistent = Number.isInteger(capacity?.position_limit) && capacity.position_limit > 0 &&
       Number.isInteger(capacity?.occupied_slots) && capacity.occupied_slots >= 0 &&
       Number.isInteger(capacity?.reserved_slots) && capacity.reserved_slots >= 0 &&
       Number.isInteger(capacity?.available_slots) && capacity.available_slots >= 0 &&
-      capacity.occupied_slots + capacity.reserved_slots + capacity.available_slots === capacity.position_limit;
+      capacity.occupied_slots + capacity.reserved_slots + capacity.available_slots === capacity.position_limit &&
+      inventory?.availability === 'AVAILABLE' && inventory.verified_inventory === true &&
+      Array.isArray(inventory.items) && inventory.items.length === capacity.occupied_slots &&
+      Number.isFinite(inventoryObserved) && inventoryObserved <= Date.now() && Date.now() < inventoryExpires;
     positionSnapshot = data?.version === 'live-read-api-v1' && data.mode === 'bybit_live' &&
       capacity?.version === 'live-entry-capacity-v1' && capacity.availability === 'CURRENT' && consistent &&
+      Number.isFinite(capacityObserved) && capacityObserved <= Date.now() &&
       Number.isFinite(expires) && Date.now() < expires ? {
         positionLimit:capacity.position_limit, occupiedSlots:capacity.occupied_slots,
         reservedSlots:capacity.reserved_slots, availableSlots:capacity.available_slots, expiresAt:expires,
