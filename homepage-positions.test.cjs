@@ -21,6 +21,14 @@ const fixture=()=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[],requests=[];
+    await page.addInitScript(()=>{
+      class FakeWebSocket{
+        constructor(url){this.url=url;this.readyState=0;this.sent=[];window.__tickerSockets.push(this);}
+        send(value){this.sent.push(JSON.parse(value));}
+        close(){this.readyState=3;this.onclose?.();}
+      }
+      FakeWebSocket.OPEN=1;window.__tickerSockets=[];window.WebSocket=FakeWebSocket;
+    });
     let data=fixture(),fail=false,lastServed=0;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>{
@@ -50,6 +58,22 @@ const fixture=()=>{
     await expect(btc.locator('.home-position-pnl-currency')).toHaveText('USDT');
     await expect(btc.locator('.home-position-profit small')).toHaveText('-4.90% return (est. net)');
     await expect(btc.locator('.home-protection-status')).toHaveText('STOP ACTIVE');
+    const tickerRequestedAt=Date.now();
+    await page.evaluate(()=>{
+      const socket=window.__tickerSockets[0];socket.readyState=window.WebSocket.OPEN;socket.onopen();
+      socket.onmessage({data:JSON.stringify({topic:'tickers.BTCUSDT',type:'snapshot',ts:Date.now(),
+        data:{symbol:'BTCUSDT',markPrice:'101'}})});
+    });
+    await expect(btc.locator('.home-position-pnl-value')).toHaveText('-1.00',{timeout:6500});
+    const tickerUpdateMs=Date.now()-tickerRequestedAt;
+    assert(tickerUpdateMs<6500,'ticker position update exceeded the 5-second cadence');
+    console.log('Mock ticker to position card: '+tickerUpdateMs+' ms');
+    await expect(btc.locator('.home-position-profit > span').first()).toHaveText('Gross Unrealised P/L');
+    const subscriptions=await page.evaluate(()=>window.__tickerSockets[0].sent);
+    assert.deepEqual(subscriptions[0],{op:'subscribe',args:['tickers.BTCUSDT','tickers.ETHUSDT']});
+    await page.evaluate(()=>window.__tickerSockets[0].onmessage({data:JSON.stringify({topic:'tickers.BTCUSDT',
+      type:'snapshot',ts:Date.now()-30000,data:{symbol:'BTCUSDT',markPrice:'120'}})}));
+    await expect(btc.locator('.home-position-pnl-value')).toHaveText('-1.00');
     for(const width of [1440,768,390,320]){
       await page.setViewportSize({width,height:900});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page overflow at '+width);

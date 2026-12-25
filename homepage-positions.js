@@ -94,6 +94,9 @@
     }
   }
   const chartRows=new Map();
+  const tickerQuotes=new Map(), tickerFreshMs=10000;
+  let tickerSocket=null, tickerSymbols=new Set(), tickerPingTimer=null, tickerApplyTimer=null, tickerReconnectTimer=null;
+  const bybitTickerUrl='wss://stream.bybit.com/v5/public/linear';
   const positionKey=p=>JSON.stringify([p.position_id??p.id,p.symbol]);
   window.v4PositionChartDiagnostics=()=>({...chartStats,next_refresh_at:chartDueAt?new Date(chartDueAt).toISOString():null,
     source_age_ms:[...chartRows.values()].map(row=>({symbol:row.symbol,age_ms:stamp(row.source_at)===null?null:sourceNow()-stamp(row.source_at)}))});
@@ -120,6 +123,82 @@
       size:mark===null?null:(current?number(f.position_notional_usdt):null)??(qty>0?qty*mark:null),
       pct:net!==null?number(f.estimated_net_return_pct):margin>0&&gross!==null?gross/margin*100:null};
   };
+  function applyTickerQuotes(){
+    const inventory=latestData?.open_positions;
+    if(!latestData||latestData.mode!=='bybit_live'||inventory?.verified_inventory!==true||
+       inventory.inventory_availability!=='AVAILABLE'||!inventoryCurrent(inventory)||
+       latestDiagnostics.display==='RETAINED'||latestRetainedPositions)return;
+    let changed=false;
+    for(const row of inventory.items||[]){
+      const quote=tickerQuotes.get(row.symbol), at=quote?.at, mark=quote?.mark;
+      const existing=stamp(row.mark_observed_at), age=Date.now()-at;
+      const qty=number(row.quantity), entry=number(row.entry_price);
+      if(!quote||!Number.isFinite(at)||age< -5000||age>tickerFreshMs||existing!==null&&at<=existing||
+         number(mark)===null||number(mark)<=0||qty===null||qty<=0||entry===null||entry<=0||!['LONG','SHORT'].includes(row.side))continue;
+      const price=number(mark), sign=row.side==='LONG'?1:-1;
+      const gross=(price-entry)*qty*sign, observed=new Date(at).toISOString(), expiry=new Date(at+tickerFreshMs).toISOString();
+      row.current_mark=mark;row.unrealized_pnl=String(gross);row.mark_observed_at=observed;
+      row.mark_expires_at=expiry;row.valuation_as_of=observed;row.availability='AVAILABLE';
+      const f=row.financials||{}, fee=number(f.entry_fee_usdt), rate=number(f.exit_fee_rate);
+      f.position_notional_usdt=String(price*qty);
+      f.valuation_as_of=observed;
+      if(fee!==null&&fee>=0&&rate!==null&&rate>=0&&rate<1&&f.estimated_net_pnl_basis==='RECORDED_ENTRY_FEE_AND_CURRENT_EXIT_FEE'){
+        const net=gross-fee-price*qty*rate;
+        f.estimated_net_pnl_usdt=String(net);f.estimated_net_pnl_as_of=observed;
+        f.estimated_net_pnl_availability='AVAILABLE';
+        const margin=number(f.margin_used_usdt);
+        if(margin>0)f.estimated_net_return_pct=String(100*net/margin);
+      }else{f.estimated_net_pnl_usdt=null;f.estimated_net_pnl_availability='UNAVAILABLE';f.estimated_net_return_pct=null;}
+      row.financials=f;changed=true;
+    }
+    if(changed){signature='';renderView(latestData,false,latestDiagnostics);}
+  }
+  function receiveTicker(event){
+    try{
+      const message=JSON.parse(event.data), match=/^tickers\.([A-Z0-9]{1,30}USDT)$/.exec(message?.topic||'');
+      const ts=message?.ts, row=Array.isArray(message?.data)?message.data[0]:message?.data;
+      if(!match||!tickerSymbols.has(match[1])||!row||row.symbol!==match[1]||
+         !Number.isSafeInteger(ts)||ts<=0||!['snapshot','delta'].includes(message.type))return;
+      const mark=number(row.markPrice), prior=tickerQuotes.get(match[1]);
+      if(mark===null||mark<=0||prior&&ts<=prior.at)return;
+      tickerQuotes.set(match[1],{mark:String(mark),at:ts});
+    }catch{/* Ignore malformed or unrelated public ticker messages. */}
+  }
+  function stopTickerSocket(){
+    clearInterval(tickerPingTimer);tickerPingTimer=null;clearInterval(tickerApplyTimer);tickerApplyTimer=null;
+    clearTimeout(tickerReconnectTimer);tickerReconnectTimer=null;
+    if(tickerSocket){const socket=tickerSocket;tickerSocket=null;socket.onclose=null;try{socket.close();}catch{/* The public feed is optional. */}}
+  }
+  function startTickerSocket(){
+    if(document.hidden||!tickerSymbols.size||tickerSocket||typeof WebSocket!=='function')return;
+    try{
+      const socket=new WebSocket(bybitTickerUrl);tickerSocket=socket;
+      socket.onopen=()=>{
+        if(socket!==tickerSocket)return;
+        socket.send(JSON.stringify({op:'subscribe',args:[...tickerSymbols].sort().map(symbol=>'tickers.'+symbol)}));
+        tickerPingTimer=setInterval(()=>{if(socket===tickerSocket&&socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({op:'ping'}));},20000);
+        tickerApplyTimer=setInterval(applyTickerQuotes,5000);applyTickerQuotes();
+      };
+      socket.onmessage=receiveTicker;
+      socket.onerror=()=>{};
+      socket.onclose=()=>{
+        if(socket!==tickerSocket)return;
+        stopTickerSocket();
+        if(!document.hidden&&tickerSymbols.size)tickerReconnectTimer=setTimeout(startTickerSocket,5000);
+      };
+    }catch{tickerSocket=null;}
+  }
+  function syncTickerSymbols(items){
+    const next=new Set((items||[]).filter(row=>row?.position_type==='BYBIT_LIVE'&&
+      /^[A-Z0-9]{1,30}USDT$/.test(row.symbol||'')).map(row=>row.symbol));
+    for(const symbol of tickerQuotes.keys())if(!next.has(symbol))tickerQuotes.delete(symbol);
+    if(next.size!==tickerSymbols.size||[...next].some(symbol=>!tickerSymbols.has(symbol))){
+      tickerSymbols=next;stopTickerSocket();startTickerSocket();
+    }else if(!tickerSocket)startTickerSocket();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)stopTickerSocket();else startTickerSocket();
+  });
   async function requestCharts(items){
     if(document.hidden || chartPending || items.length>6)return;
     const keys=items.filter(p=>p.exchange==='bybit').map(positionKey).sort();
@@ -238,6 +317,9 @@
     const classified=catalogueUsable() && window.MarketContext
       ? inventory?.map(position=>({position,asset:catalogue.assets.find(asset=>matchingAsset(position,asset))})) : null;
     const items=inventory?.length===0?[]:classified?.filter(({asset})=>asset && window.MarketContext.matches(asset,marketId,section)).map(({position})=>position)??null;
+    syncTickerSymbols(live&&!latestRetainedPositions&&diagnostics.display!=='RETAINED'&&
+      source?.verified_inventory===true&&source.inventory_availability==='AVAILABLE'&&inventoryCurrent(source)?items:[]);
+    applyTickerQuotes();
     const unknown=classified?.filter(({asset})=>!asset).length??0;
     const valuations=invalid?[]:items?.map(financial)||[];
     if(!invalid && items?.length && !latestRetainedPositions)requestCharts(items);
