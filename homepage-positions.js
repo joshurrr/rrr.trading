@@ -35,6 +35,7 @@
     last_attempted_refresh:null,last_successful_refresh:null,actual_interval_ms:null,request_duration_ms:null,consecutive_failures:0};
   let signature='', latestData=null, latestDiagnostics={}, chartPending=false, sortBy='pnl';
   let latestRetainedPositions=null, layoutEstablished=false;
+  let positionOrder=null, sortRequested=false;
   let verifiedInventory=null, entryNoticeTimer=null;
   let newEntryKeys=new Set();
   let chartKey='', lastChartAttempt=null, chartDueAt=0;
@@ -103,7 +104,7 @@
   const sorting=el('select',undefined,'home-position-sort');sorting.id='home-position-sort';sorting.setAttribute('aria-label','Sort open positions');
   for(const [value,label] of [['pnl','Unrealised P/L'],['size','Largest position size'],['loss','Largest unrealised loss'],['newest','Newest position'],['oldest','Oldest position']]){const option=el('option',label);option.value=value;sorting.append(option);}
   root.querySelector('.home-positions-heading').append(sorting);
-  sorting.addEventListener('change',()=>{sortBy=sorting.value;signature='';renderView(latestData,false,latestDiagnostics);});
+  sorting.addEventListener('change',()=>{sortBy=sorting.value;sortRequested=true;signature='';renderView(latestData,false,latestDiagnostics);});
   const percent=value=>value===null?'Unavailable':(value>0?'+':'')+value.toFixed(2)+'%';
   const financial=p=>{
     const live=p.position_type==='BYBIT_LIVE';
@@ -403,7 +404,24 @@
         unknown?'No classified '+marketLabel+' positions found. Some instruments could not be classified.':'No Open '+marketLabel+' Positions';
       cards.append(el('p',empty,'home-position-empty'));placeCards();return;
     }
-    const sorted=items.map((p,i)=>({p,f:valuations[i]})).sort((a,b)=>{const value=({p,f})=>sortBy==='size'?f.size:sortBy==='newest'||sortBy==='oldest'?stamp(p.entered_at):f.pnl;const va=value(a),vb=value(b),ascending=sortBy==='loss'||sortBy==='oldest';return va===null?1:vb===null?-1:ascending?va-vb:vb-va;});
+    const byKey=new Map(items.map((p,i)=>[positionKey(p),{p,f:valuations[i]}]));
+    const compare=(a,b)=>{
+      const value=({p,f})=>sortBy==='size'?f.size:sortBy==='newest'||sortBy==='oldest'?stamp(p.entered_at):f.pnl;
+      const va=value(a),vb=value(b),ascending=sortBy==='loss'||sortBy==='oldest';
+      if(va===null||vb===null){if(va!==vb)return va===null?1:-1;}
+      else if(va!==vb)return ascending?va-vb:vb-va;
+      const aKey=positionKey(a.p),bKey=positionKey(b.p);
+      return aKey<bKey?-1:aKey>bKey?1:0;
+    };
+    if(positionOrder===null||sortRequested){
+      positionOrder=[...byKey.values()].sort(compare).map(({p})=>positionKey(p));
+      sortRequested=false;
+    }else{
+      positionOrder=positionOrder.filter(key=>byKey.has(key));
+      const ordered=new Set(positionOrder);
+      for(const key of byKey.keys())if(!ordered.has(key)){positionOrder.push(key);ordered.add(key);}
+    }
+    const sorted=positionOrder.map(key=>byKey.get(key)).filter(Boolean);
     for(const {p,f} of sorted){
       const {fresh}=f;
       const card=el('article',undefined,'home-position');card.dataset.positionKey=p.id||p.symbol;
