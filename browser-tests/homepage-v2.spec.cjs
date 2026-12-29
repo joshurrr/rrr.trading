@@ -1,7 +1,7 @@
 'use strict';
 const {test,expect}=require('@playwright/test');
 
-test('V2 keeps unrelated panels mounted across full snapshots and a price change',async({page})=>{
+test('Homepage keeps unrelated panels mounted across full snapshots and a price change',async({page})=>{
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(()=>{
@@ -31,7 +31,7 @@ test('V2 keeps unrelated panels mounted across full snapshots and a price change
     }
     return route.fulfill({json:{}});
   });
-  await page.goto('/index-v2.html');
+  await page.goto('/');
   const card=page.locator('.home-position');
   await expect(card.locator('.home-position-pnl-value')).toHaveText('+3.70');
   await expect(page.locator('#performance-open')).toContainText('+3.70');

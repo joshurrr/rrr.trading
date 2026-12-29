@@ -2,7 +2,7 @@
 <html lang="en">
 <head><script src="/evolving-intelligence.js?v=20261109.asset-news" defer></script>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><script src="/radio-navigation.js?v=20261108.desktop-radio"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="RRR.Trading combines AI-powered crypto market intelligence, technical analysis and automated paper trading to research opportunities and evaluate trading decisions.">
 <title>RRR.Trading | AI Crypto Trading &amp; Market Intelligence</title>
 <link rel="canonical" href="https://rrr.trading/">
@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="/candidate-progress.css?v=20261008.open-position-monitoring">
 <link rel="stylesheet" href="/site-header.css?v=20261218.calendar24h">
 <link rel="stylesheet" href="/homepage-seamless-1200.css?v=20261025.panel-alignment">
-<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/market-context.js?v=20261217.stocks" defer></script><script src="/site-header.js?v=20261221.server-clock" defer></script><script src="/ai-terminology.js?v=20261130.ai-public-terms" defer></script>
+<script src="/bot-registry.js?v=20261015.orders1" defer></script><script src="/market-context.js?v=20261229.home" defer></script><script src="/site-header.js?v=20261221.server-clock" defer></script><script src="/ai-terminology.js?v=20261130.ai-public-terms" defer></script>
 <link rel="stylesheet" href="/homepage-dashboard.css?v=20261017.intelligence">
 
 <link rel="stylesheet" href="/v4-overview.css?v=20261019.overview-briefing">
@@ -31,10 +31,11 @@
 <script src="/asset-display-name.js?v=20261218.logo-slugs" defer></script><script src="/homepage-positions.js?v=20261229.persistent-cards" defer></script>
 <script src="/homepage-research-terminal.js?v=20261224.research-activity" defer></script>
 <script src="/public-financial-snapshot.js?v=20261224.position-retention" defer></script>
-<script src="/homepage-redesign-dashboard.js?v=20261223.paired-momentum" defer></script>
-<script src="/homepage-performance.js?v=20261229.persistent-cards" defer></script>
+<script src="/homepage-v2.js?v=20261229.1" defer></script>
+<script src="/homepage-redesign-dashboard.js?v=20261229.v2" defer></script>
+<script src="/homepage-performance.js?v=20261229.v2" defer></script>
 <script src="/homepage-trade-history.js?v=20261215.display-names" defer></script>
-<script src="/v4-overview.js?v=20261229.persistent-cards" defer></script>
+
 
 <link rel="stylesheet" href="/scanner-heading.css?v=20261016.performance-subtitle"><link rel="stylesheet" href="/visitor-assets.css?v=20261015.risk-placement">
 <link rel="stylesheet" href="/candidate-cards.css?v=20261018.explorer">
@@ -76,8 +77,17 @@
 }
 </script>
 <link rel="stylesheet" href="/evolving-intelligence.css?v=20261109.asset-news"><link rel="stylesheet" href="/market-explorer.css?v=20261217.positions-cleanup">
-<script src="/market-explorer.js?v=20261217.f1" defer></script>
-<script src="/home-market-tools.js?v=20261225.approved-pool" defer></script>
+<script src="/market-explorer.js?v=20261229.v2" defer></script>
+<script src="/home-market-tools.js?v=20261229.v2" defer></script>
+<style>
+  html { scrollbar-gutter: stable; }
+  #v4-overview { font-variant-numeric: tabular-nums; }
+  #home #home-position-list > .home-position,
+  #home .home-market-card, #home .home-pulse-frame,
+  #home #home-trading-performance article { animation: none; transition: none; }
+  #home #home-performance-time { min-height: 1.3em; }
+  #home .home-position-pnl-value { white-space: nowrap; }
+</style>
 </head>
 <body id="home">
 <div data-site-header data-banner-calendar></div>

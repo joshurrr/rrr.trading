@@ -20,7 +20,7 @@
   };
   function fromURL(value) {
     const url=new URL(value,'https://rrr.trading/');
-    if(['/', '/index.html', '/index-v2.html'].includes(url.pathname))return get('crypto');
+    if(['/', '/index.html'].includes(url.pathname))return get('crypto');
     if(!['/markets','/markets/','/markets/index.html'].includes(url.pathname))return null;
     const raw=url.searchParams.get('market'), id=aliases[raw]||raw, market=get(id);
     if(!market)return null;
