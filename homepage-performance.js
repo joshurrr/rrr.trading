@@ -81,8 +81,12 @@
       const openItems=scopedItems;
       const openAvailable=available&&openItems!==null;
       const openKnown=known&&openItems!==null;
-      const freshNet=openAvailable&&openItems.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null);
-      const staleNet=openKnown&&!freshNet&&openItems.every(p=>number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt)!==null);
+      const freshNet=openAvailable&&openItems.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null&&
+        (!p.availability||p.availability==='AVAILABLE')&&(!p.mark_expires_at||stamp(p.mark_expires_at)>now)&&
+        (!p.mark_observed_at||stamp(p.mark_observed_at)!==null&&stamp(p.mark_observed_at)<=now));
+      const knownNet=p=>p.availability==='STALE'?p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt:
+        p.financials?.estimated_net_pnl_usdt??p.financials?.last_known_estimated_net_pnl_usdt;
+      const staleNet=openKnown&&!freshNet&&openItems.every(p=>number(knownNet(p))!==null);
       // Use one basis across the entire inventory, even if only one net estimate is missing.
       const gross=openKnown&&!freshNet&&!staleNet?openItems.map(p=>{
         const observed=stamp(p.mark_observed_at),expires=stamp(p.mark_expires_at);
@@ -94,7 +98,7 @@
       const openGross=gross!==null&&gross.every(value=>value!==null);
       const staleGross=openGross&&(!openAvailable||openItems.some(p=>p.availability==='STALE'||stamp(p.mark_expires_at)<=now));
       const open=freshNet?openItems.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
-        staleNet?openItems.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
+        staleNet?openItems.reduce((sum,p)=>sum+number(knownNet(p)),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
       const openAsOf=staleGross?openItems.reduce((time,p)=>Math.min(time,stamp(p.mark_observed_at)),Infinity):staleNet?openItems.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
 return {live:true,trades,complete,availability:historyAvailability,stale:!openAvailable,scope:selectedScope,scopeName,
         served_at:data.served_at,asOf:history?.as_of||source?.as_of,inventoryAsOf:source?.as_of,

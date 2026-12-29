@@ -17,9 +17,8 @@
   const refreshStats = {poll_interval_ms:pollInterval,last_attempted_refresh:null,actual_interval_ms:null,request_duration_ms:null,consecutive_failures:0};
   let lastAttempt = null;
   const financialCache=window.PublicFinancialSnapshot?new window.PublicFinancialSnapshot.Cache():null;
-  function financialView(data,loading=false) {
+  function financialView(data,loading=false,view=financialCache?.display()) {
     if(!financialCache){window.HomeDemoPositions?.render(data,loading);return;}
-    const view=financialCache.display();
     const dataSources = {btc:view.data?.market_prices?.BTCUSDT?.source_at,eth:view.data?.market_prices?.ETHUSDT?.source_at,
       breadth:view.data?.overview?.breadth?.source_at,momentum:view.data?.overview?.crypto_breadth?.source_at,
       ledger:view.data?.wallet?.as_of,marks:view.data?.open_positions?.items.map(p=>p.mark_observed_at)};
@@ -288,10 +287,10 @@
     if(status)status.textContent=message;
   }
   function render() {
-    const diagnostic=financialCache?.display().diagnostics;
+    const view=financialCache?.display(),diagnostic=view?.diagnostics;
     window.HomeSolActivity?.render(snapshot,false,{retained:Boolean(diagnostic && !['CURRENT','PARTIAL','DATA_STALE'].includes(diagnostic.state))});
-    if(!snapshot){financialView(null);return;}
-    financialView(snapshot);
+    financialView(snapshot,false,view);
+    if(!snapshot)return;
     if(document.getElementById('market-condition-headline'))renderOverview(snapshot.overview && typeof snapshot.overview==='object' && !Array.isArray(snapshot.overview) ? snapshot.overview : {});
   }
   function renderOverview(view) {
