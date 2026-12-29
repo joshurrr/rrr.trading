@@ -105,6 +105,7 @@ const path = require('node:path');
     }, {events:activityEvents,served:at(0),expires:at(60000)});
     await feedPage.addScriptTag({path:path.join(__dirname,'homepage-research-terminal.js')});
     await feedPage.waitForFunction(()=>document.querySelectorAll('.home-terminal-message').length===5);
+    assert.equal(await feedPage.locator('.home-terminal-status').textContent(),'LIVE');
     assert.deepEqual(await feedPage.locator('.home-terminal-category').allTextContents(),
       ['STATUS','AI','MONITOR','NEWS','TECHNICAL']);
     assert.deepEqual(await feedPage.locator('.home-terminal-message').allTextContents(), [

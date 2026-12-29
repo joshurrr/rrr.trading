@@ -7,7 +7,14 @@ const live=(served,asOf,values={})=>({version:'live-read-api-v1',mode:'bybit_liv
     items:values.items===undefined?[trade('t-'+asOf,asOf-1000)]:values.items,
     performance:{as_of:iso(asOf),expires_at:iso(asOf+60000),
       statistics:{availability:values.statsAvailability||'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),count_24h:values.count??1,wins_24h:values.wins??1,net_pnl_24h:values.net??2},
-      fees:{availability:values.feesAvailability||'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),execution_fees_24h:values.fees??.4}}},
+      fees:{availability:values.feesAvailability||'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),execution_fees_24h:values.fees??.4}},
+    account_performance:values.accountPerformance===false?undefined:{version:'bybit-account-performance-v1',availability:values.accountAvailability||'AVAILABLE',as_of:iso(asOf),
+      scopes:values.scopes||{
+        ACCOUNT_WIDE:{net:values.net??2,realized:values.net??2,funding:0,fees:values.fees??.4,closed:values.count??1,wins:values.wins??1},
+        AI_ORIGIN:{net:'1.25',realized:'1.5',funding:'-.05',fees:'.25',closed:1,wins:1},
+        MANUAL_ORIGIN:{net:'3.5',realized:'4',funding:'-.1',fees:'.5',closed:2,wins:1},
+        MIXED_UNATTRIBUTED:{net:'4.25',realized:'4.5',funding:'-.1',fees:'.75',closed:1,wins:1}},
+      attribution_remainder:values.remainder||{net:'4.25'}}},
   open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,as_of:iso(asOf),expires_at:iso(asOf+60000),items:[]}});
 
 let cache=createRetention(),complete=live(now-1000,now-1000);
@@ -19,6 +26,30 @@ let merged=cache.apply(complete,now),result=model(merged,{},now);
 assert.equal(result.net,2);assert.equal(result.fees,.4);assert.equal(result.trades.length,1);
 assert.equal(result.trades[0].funding,'-0.25','verified history retains its funding field');
 assert.equal(result.positions,0);assert.equal(result.open,0,'verified Bybit flat inventory is a valid zero');
+assert.equal(model(complete,{},now,null,'AI_TRADING').positions,0);
+assert.equal(model(complete,{},now,null,'AI_TRADING').open,0);
+assert.equal(model(complete,{},now,null,'MANUAL_TRADING').positions,0);
+assert.equal(model(complete,{},now,null,'MANUAL_TRADING').open,0);
+assert.equal(model(complete,{},now,null,'AI_TRADING').net,1.25);
+assert.equal(model(complete,{},now,null,'AI_TRADING').fees,.25);
+assert.equal(model(complete,{},now,null,'MANUAL_TRADING').count,2);
+assert.equal(model(complete,{},now,null,'MANUAL_TRADING').net,3.5);
+assert.equal(result.attributionRemainder,4.25,'mixed and unattributed activity remains disclosed');
+const scopeSnapshot=live(now,now);scopeSnapshot.open_positions.items=[
+  {entry_authority:'SOL',side:'LONG',financials:{estimated_net_pnl_usdt:'1.1'}},
+  {entry_authority:'MANUAL',side:'SHORT',financials:{estimated_net_pnl_usdt:'-2.2'}}];
+assert.equal(model(scopeSnapshot,{},now,null,'AI_TRADING').open,1.1);
+assert.equal(model(scopeSnapshot,{},now,null,'AI_TRADING').positions,1);
+assert.equal(model(scopeSnapshot,{},now,null,'MANUAL_TRADING').open,-2.2);
+assert.equal(model(scopeSnapshot,{},now,null,'MANUAL_TRADING').positions,1);
+scopeSnapshot.open_positions.items.push({side:'LONG',financials:{estimated_net_pnl_usdt:7}});
+assert.equal(model(scopeSnapshot,{},now,null,'AI_TRADING').open,null,'missing entry provenance makes scoped open P/L unavailable');
+assert.equal(model(scopeSnapshot,{},now,null,'AI_TRADING').positions,null,'missing entry provenance makes scoped open count unavailable');
+const missingAccount=live(now,now,{accountPerformance:false,net:999,fees:999});
+assert.equal(model(missingAccount,{},now).net,null,'legacy managed-ledger P/L is never shown as account-wide');
+assert.equal(model(missingAccount,{},now).fees,null,'legacy managed-ledger fees are not substituted');
+const staleAccount=live(now,now,{accountAvailability:'STALE',net:-5.75,fees:1.25});
+result=model(staleAccount,{},now);assert.equal(result.net,-5.75);assert.equal(result.fees,1.25);assert.equal(result.accountAvailability,'STALE');
 const mixed=live(now,now);
 const row={availability:'AVAILABLE',mark_observed_at:iso(now),mark_expires_at:iso(now+10000),current_mark:'100'};
 mixed.open_positions.items=[{...row,unrealized_pnl:'2',financials:{estimated_net_pnl_usdt:'1.5'}},
@@ -57,18 +88,18 @@ const split=live(now,now,{items:[],truncated:true});
 split.completed_trades.availability='PARTIAL';
 split.completed_trades.performance.statistics={availability:'AVAILABLE',as_of:iso(now),expires_at:iso(now+60000),count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
 split.completed_trades.performance.fees={availability:'UNAVAILABLE',as_of:iso(now),expires_at:iso(now+60000),execution_fees_24h:null};
-result=model(split,{},now);assert.equal(result.net,12.5);assert.equal(result.count,7);assert.equal(result.fees,null);
+result=model(split,{},now);assert.equal(result.net,2);assert.equal(result.count,1);assert.equal(result.fees,.4);
 split.completed_trades.performance.statistics={availability:'UNAVAILABLE',as_of:iso(now),expires_at:iso(now+60000),count_24h:7,wins_24h:4,net_pnl_24h:'12.5'};
 split.completed_trades.performance.fees={availability:'AVAILABLE',as_of:iso(now),expires_at:iso(now+60000),execution_fees_24h:'.8'};
-result=model(split,{},now);assert.equal(result.net,null);assert.equal(result.fees,.8);
+result=model(split,{},now);assert.equal(result.net,2);assert.equal(result.fees,.4);
 split.completed_trades.performance.statistics.availability='AVAILABLE';
 split.completed_trades.performance.statistics.expires_at=iso(now-1000);
-result=model(split,{},now);assert.equal(result.net,12.5);assert.equal(result.statsAvailability,'STALE');
-assert.equal(result.feesAvailability,'AVAILABLE','expired statistics do not stale independent current fees');
+result=model(split,{},now);assert.equal(result.net,2);assert.equal(result.statsAvailability,'AVAILABLE');
+assert.equal(result.feesAvailability,'AVAILABLE','legacy statistics freshness does not override the account contract');
 result=model(split,{display:'RETAINED'},now);assert.equal(result.statsAvailability,'STALE');assert.equal(result.feesAvailability,'STALE');
 
 // A newer partial response must not erase any independently verified lane.
-let partial=live(now,now,{statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true});
+let partial=live(now,now,{statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',accountAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true});
 merged=cache.apply(partial,now);
 assert.equal(merged.completed_trades.performance.statistics.net_pnl_24h,2);
 assert.equal(merged.completed_trades.performance.statistics.availability,'STALE');
@@ -96,9 +127,9 @@ result=model(merged,{},now);assert.equal(result.net,0);assert.equal(result.fees,
 // Partial, stale and unavailable cycles retain those zero/empty verified lanes;
 // a later complete response advances each independently.
 for(const mode of [
-  {statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true},
-  {statsAvailability:'STALE',feesAvailability:'STALE',historyAvailability:'STALE',items:[]},
-  {statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',historyAvailability:'UNAVAILABLE',items:[]}
+  {statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',accountAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true},
+  {statsAvailability:'STALE',feesAvailability:'STALE',accountAvailability:'STALE',historyAvailability:'STALE',items:[]},
+  {statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',accountAvailability:'UNAVAILABLE',historyAvailability:'UNAVAILABLE',items:[]}
 ]){
   merged=cache.apply(live(now+2000,now+2000,mode),now);
   assert.equal(merged.completed_trades.performance.statistics.net_pnl_24h,0);
@@ -113,20 +144,28 @@ merged=cache.apply(live(now+3000,now+3000,{count:3,wins:1,net:-1.25,fees:.75}),n
 result=model(merged,{},now);assert.equal(result.net,-1.25);assert.equal(result.fees,.75);assert.equal(result.count,3);
 assert.equal(result.availability,'AVAILABLE');assert.equal(result.trades.length,1);
 
-class Element{constructor(){this.children=[];this.dataset={};this.textContent='';}append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}}
-const ids=['home-trading-performance','home-performance-time',...['net','open','positions','closed','fees','win-rate'].flatMap(key=>['performance-'+key,'performance-'+key+'-note'])];
-const nodes=new Map(ids.map(id=>[id,new Element()])),listeners={};
+class Element{constructor(scope){this.children=[];this.dataset={};this.textContent='';this.handlers={};this.attributes={};if(scope)this.dataset.performanceScope=scope;}append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}addEventListener(type,fn){this.handlers[type]=fn;}setAttribute(name,value){this.attributes[name]=value;}click(){this.handlers.click?.();}}
+const ids=['home-trading-performance','home-performance-time','performance-attribution-note',...['net','open','positions','closed','fees','win-rate'].flatMap(key=>['performance-'+key,'performance-'+key+'-note'])];
+const nodes=new Map(ids.map(id=>[id,new Element()])),tabs=['ACCOUNT_WIDE','AI_TRADING','MANUAL_TRADING'].map(scope=>new Element(scope)),listeners={};
 const window={addEventListener:(type,fn)=>(listeners[type]??=[]).push(fn),dispatchEvent:event=>(listeners[event.type]||[]).forEach(fn=>fn(event))};
-const context=require('node:vm').createContext({window,document:{getElementById:id=>nodes.get(id)||null},Date,Intl,structuredClone,
+const context=require('node:vm').createContext({window,document:{getElementById:id=>nodes.get(id)||null,querySelectorAll:()=>tabs},Date,Intl,structuredClone,
   CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}});
 require('node:vm').runInContext(fs.readFileSync('homepage-performance.js','utf8'),context);
 const render=data=>window.dispatchEvent({type:'rrr-v4-home-position-snapshot',detail:{data}});
 render(live(now-1000,now-1000));
-render(live(now,now,{statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true}));
-assert.match(nodes.get('performance-net-note').textContent,/STALE · Last verified aggregate/);
-assert.match(nodes.get('performance-fees-note').textContent,/STALE · Last verified execution fees/);
-assert.match(nodes.get('performance-win-rate-note').textContent,/STALE · Last verified aggregate/);
+assert.match(nodes.get('performance-attribution-note').textContent,/Mixed \/ unattributed.*4\.25 USDT/);
+tabs[1].click();assert.equal(nodes.get('performance-net').textContent,'+1.25 USDT');
+assert.equal(tabs[1].attributes['aria-selected'],'true');
+render(live(now,now));assert.equal(nodes.get('performance-net').textContent,'+1.25 USDT','automatic refresh preserves selected scope');
+tabs[2].click();assert.equal(nodes.get('performance-net').textContent,'+3.50 USDT');
+render(live(now,now,{statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILABLE',accountAvailability:'UNAVAILABLE',historyAvailability:'PARTIAL',items:[],truncated:true}));
+assert.match(nodes.get('performance-net-note').textContent,/STALE · Last verified Bybit account performance/);
+assert.match(nodes.get('performance-fees-note').textContent,/STALE · Last verified Bybit fees/);
+assert.match(nodes.get('performance-win-rate-note').textContent,/STALE/);
 assert(!/STANDALONE_PAPER|PAIRED_PAPER|MANUAL_BYBIT_MIRROR|paper-read-api-v1/.test(fs.readFileSync('homepage-performance.js','utf8')),
   'Trading Performance has no legacy paper source path');
 assert(!/fetch\(|setInterval\(/.test(fs.readFileSync('homepage-performance.js','utf8')),'display code does not add polling');
+const pageSource=fs.readFileSync('index.html','utf8'),section=pageSource.match(/<section id="home-trading-performance"[\s\S]*?<\/section>/)?.[0]||'';
+assert.match(section,/>Trading Performance</);assert.equal((section.match(/data-performance-scope=/g)||[]).length,3);
+assert.equal((section.match(/<article>/g)||[]).length,6,'the existing six metric boxes remain in place');
 console.log('PASS: independently retained Bybit statistics, fees and closed history survive repeated partial/stale/unavailable cycles, newer zero/empty snapshots and out-of-order responses.');

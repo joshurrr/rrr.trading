@@ -8,7 +8,7 @@
   const RETENTION_MS=600000;
   const validTrade=row=>row&&stamp(row.entered_at)!==null&&stamp(row.closed_at)!==null&&stamp(row.entered_at)<=stamp(row.closed_at)&&number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0&&typeof row.symbol==='string'&&['LONG','SHORT'].includes(row.side);
   function createRetention(){
-    const saved={statistics:null,fees:null,history:null};
+    const saved={statistics:null,fees:null,history:null,accountPerformance:null};
     const responseTime=(data,now)=>{const served=stamp(data?.served_at);return data?.version==='live-read-api-v1'&&data.mode==='bybit_live'&&served!==null&&served<=now+30000&&now-served<120000?served:null;};
     function lane(key,candidate,asOf,expiry,served,valid,now){
       let prior=saved[key];if(prior&&now-prior.acceptedAt>=RETENTION_MS){saved[key]=prior=null;}
@@ -30,13 +30,19 @@
       const retainedStats=lane('statistics',stats,statsAsOf,statsExpiry,served,statsValid,now);
       const retainedFees=lane('fees',fees,feesAsOf,feesExpiry,served,feesValid,now);
       const retainedHistory=lane('history',history,historyAsOf,historyExpiry,served,historyValid,now);
+      const account=history.account_performance;
+      const accountAsOf=stamp(account?.as_of??account?.source_as_of);
+      const retainedAccount=lane('accountPerformance',account,accountAsOf,historyExpiry,served,
+        !!account&&account.version==='bybit-account-performance-v1'&&account.availability==='AVAILABLE'&&
+        account.scopes&&typeof account.scopes==='object',now);
       result.completed_trades={...history,performance:{...performance,statistics:retainedStats,fees:retainedFees}};
       if(saved.history&&retainedHistory?.availability==='STALE')result.completed_trades={...retainedHistory,
         availability:'STALE',truncated:false,performance:result.completed_trades.performance};
+      if(retainedAccount)result.completed_trades.account_performance=retainedAccount;
       return result;
     }};
   }
-  function model(data,diagnostics={},now=Date.now(),retainedPositions=null){
+  function model(data,diagnostics={},now=Date.now(),retainedPositions=null,selectedScope='ACCOUNT_WIDE'){
     if(data?.version==='live-read-api-v1'&&data.mode==='bybit_live'){
       const served=stamp(data.served_at),history=data.completed_trades;
       const retained=data.open_positions?.availability==='UNAVAILABLE'&&retainedPositions?.verified_inventory===true;
@@ -45,14 +51,20 @@
       const items=Array.isArray(source?.items)?source.items:null;
       const available=!retained&&fresh&&source?.verified_inventory===true&&source?.inventory_availability==='AVAILABLE'&&items!==null&&stamp(source.expires_at)>now;
       const known=source?.verified_inventory===true&&['AVAILABLE','STALE'].includes(source?.inventory_availability)&&items!==null;
-      const aggregate=history?.performance?.statistics,feeMetric=history?.performance?.fees;
-      const count=aggregate?.count_24h,wins=aggregate?.wins_24h;
-      const statsKnown=['AVAILABLE','STALE'].includes(aggregate?.availability)&&Number.isInteger(count)&&count>=0&&
-        Number.isInteger(wins)&&wins>=0&&wins<=count&&number(aggregate?.net_pnl_24h)!==null;
-      const feesKnown=['AVAILABLE','STALE'].includes(feeMetric?.availability)&&number(feeMetric?.execution_fees_24h)!==null&&number(feeMetric.execution_fees_24h)>=0;
+      const account=history?.account_performance;
+      const scopeName=({ACCOUNT_WIDE:'ACCOUNT_WIDE',AI_TRADING:'AI_ORIGIN',MANUAL_TRADING:'MANUAL_ORIGIN'})[selectedScope]||'ACCOUNT_WIDE';
+      const scoped=account?.scopes?.[scopeName];
+      const accountKnown=account?.version==='bybit-account-performance-v1'&&
+        ['AVAILABLE','STALE'].includes(account.availability)&&scoped&&typeof scoped==='object';
+      const aggregate=accountKnown?scoped:null;
+      const feeMetric=aggregate;
+      const statsKnown=accountKnown&&number(aggregate.closed)!==null&&
+        number(aggregate.wins)!==null&&number(aggregate.closed)>=0&&number(aggregate.wins)>=0&&number(aggregate.wins)<=number(aggregate.closed);
+      const netKnown=accountKnown&&number(aggregate.net)!==null;
+      const feesKnown=accountKnown&&number(feeMetric.fees)!==null&&number(feeMetric.fees)>=0;
       const metricStale=metric=>{
         const expires=stamp(metric?.expires_at??history?.performance?.expires_at);
-        return !fresh||metric?.availability==='STALE'||(expires!==null&&expires<=now);
+        return !fresh||metric?.availability==='STALE'||account?.availability==='STALE'||(expires!==null&&expires<=now);
       };
       const statsAvailability=statsKnown?(metricStale(aggregate)?'STALE':'AVAILABLE'):'UNAVAILABLE';
       const feesAvailability=feesKnown?(metricStale(feeMetric)?'STALE':'AVAILABLE'):'UNAVAILABLE';
@@ -64,10 +76,15 @@
       const asOf=stamp(history?.as_of)??now;
       const trades=(history?.items||[]).filter(row=>stamp(row.closed_at)>asOf-86400000&&
         stamp(row.closed_at)<=asOf&&stamp(row.entered_at)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0);
-      const freshNet=available&&items.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null);
-      const staleNet=known&&!freshNet&&items.every(p=>number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt)!==null);
+      const scopedItems=selectedScope==='ACCOUNT_WIDE'?items:known&&items.every(p=>p.entry_authority==='SOL'||p.entry_authority==='MANUAL')?
+        items.filter(p=>p.entry_authority===(selectedScope==='AI_TRADING'?'SOL':'MANUAL')):null;
+      const openItems=scopedItems;
+      const openAvailable=available&&openItems!==null;
+      const openKnown=known&&openItems!==null;
+      const freshNet=openAvailable&&openItems.every(p=>number(p.financials?.estimated_net_pnl_usdt)!==null);
+      const staleNet=openKnown&&!freshNet&&openItems.every(p=>number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials?.estimated_net_pnl_usdt)!==null);
       // Use one basis across the entire inventory, even if only one net estimate is missing.
-      const gross=known&&!freshNet&&!staleNet?items.map(p=>{
+      const gross=openKnown&&!freshNet&&!staleNet?openItems.map(p=>{
         const observed=stamp(p.mark_observed_at),expires=stamp(p.mark_expires_at);
         if(observed===null||observed>now||expires===null||expires<=observed)return null;
         if(p.availability==='AVAILABLE'&&number(p.current_mark)>0)return number(p.unrealized_pnl);
@@ -75,21 +92,24 @@
         return null;
       }):null;
       const openGross=gross!==null&&gross.every(value=>value!==null);
-      const staleGross=openGross&&(!available||items.some(p=>p.availability==='STALE'||stamp(p.mark_expires_at)<=now));
-      const open=freshNet?items.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
-        staleNet?items.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
-      const openAsOf=staleGross?items.reduce((time,p)=>Math.min(time,stamp(p.mark_observed_at)),Infinity):staleNet?items.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
-return {live:true,trades,complete,availability:historyAvailability,stale:!available,
-        served_at:data.served_at,asOf:history?.as_of||source?.as_of,inventoryAsOf:source?.as_of,count:statisticsComplete?count:null,wins:statisticsComplete?wins:null,
-        net:statisticsComplete?number(aggregate.net_pnl_24h):null,open,fees:feesKnown?number(feeMetric.execution_fees_24h):null,
+      const staleGross=openGross&&(!openAvailable||openItems.some(p=>p.availability==='STALE'||stamp(p.mark_expires_at)<=now));
+      const open=freshNet?openItems.reduce((sum,p)=>sum+number(p.financials.estimated_net_pnl_usdt),0):
+        staleNet?openItems.reduce((sum,p)=>sum+number(p.financials?.last_known_estimated_net_pnl_usdt??p.financials.estimated_net_pnl_usdt),0):openGross?gross.reduce((sum,value)=>sum+value,0):null;
+      const openAsOf=staleGross?openItems.reduce((time,p)=>Math.min(time,stamp(p.mark_observed_at)),Infinity):staleNet?openItems.map(p=>stamp(p.financials?.last_known_estimated_net_pnl_as_of||p.financials?.estimated_net_pnl_as_of||p.mark_observed_at)).filter(v=>v!==null).reduce((a,b)=>Math.min(a,b),Infinity):null;
+return {live:true,trades,complete,availability:historyAvailability,stale:!openAvailable,scope:selectedScope,scopeName,
+        served_at:data.served_at,asOf:history?.as_of||source?.as_of,inventoryAsOf:source?.as_of,
+        net:netKnown?number(aggregate.net):null,open,fees:feesKnown?number(feeMetric.fees):null,
+        count:statisticsComplete?number(aggregate.closed):null,wins:statisticsComplete?number(aggregate.wins):null,
+        attributionRemainder:number(account?.attribution_remainder?.net),accountAvailability:account?.availability||'UNAVAILABLE',
+        funding:accountKnown?number(aggregate.funding):null,realized:accountKnown?number(aggregate.realized):null,
         statsAvailability,feesAvailability,statsAsOf:aggregate?.as_of??history?.performance?.as_of??history?.as_of,
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
         statisticsComplete,
         openGross,openStale:staleNet||staleGross,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
-        positionLimit:Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
-        capacityAvailable:available&&typeof data.entry_capacity_available==='boolean'?data.entry_capacity_available:null,
-        positions:known?items.length:null,shorts:known?items.filter(p=>p.side==='SHORT').length:null,
-        longs:known?items.filter(p=>p.side==='LONG').length:null,sources:null};
+        positionLimit:selectedScope==='ACCOUNT_WIDE'&&Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
+        capacityAvailable:selectedScope==='ACCOUNT_WIDE'&&available&&typeof data.entry_capacity_available==='boolean'?data.entry_capacity_available:null,
+        positions:openKnown?openItems.length:null,shorts:openKnown?openItems.filter(p=>p.side==='SHORT').length:null,
+        longs:openKnown?openItems.filter(p=>p.side==='LONG').length:null,sources:null};
     }
     return {live:false,trades:[],complete:false,availability:'UNAVAILABLE',served_at:data?.served_at,
       count:null,wins:null,net:null,open:null,positions:null,sources:null,shorts:null,longs:null,fees:null};
@@ -98,12 +118,28 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!availa
   if(typeof module!=='undefined')module.exports=scope.HomePerformance;
   if(typeof document==='undefined')return;
   const $=id=>document.getElementById(id);if(!$('home-trading-performance'))return;
-  let signature='';const retention=createRetention();
-  window.addEventListener('rrr-v4-home-position-snapshot',event=>{
-    const diagnostics=event.detail?.diagnostics;
-    const now=diagnostics?.estimated_server_time_ms??Date.now();
-    const result=model(retention.apply(event.detail?.data,now),diagnostics,now,event.detail?.retainedPositions);
-    const retained=diagnostics?.display==='RETAINED', key=JSON.stringify([result,retained]);
+  let signature='',selectedScope='ACCOUNT_WIDE',lastDetail=null;const retention=createRetention();
+  const tabs=Array.from(document.querySelectorAll?.('[data-performance-scope]')||[]);
+  const renderLatest=()=>{
+    if(!lastDetail)return;
+    const diagnostics=lastDetail.diagnostics,now=diagnostics?.estimated_server_time_ms??Date.now();
+    const result=model(retention.apply(lastDetail.data,now),diagnostics,now,lastDetail.retainedPositions,selectedScope);
+    paint(result,diagnostics);
+  };
+  tabs.forEach(tab=>tab.addEventListener('click',()=>{
+    selectedScope=tab.dataset.performanceScope;
+    tabs.forEach(item=>{const active=item.dataset.performanceScope===selectedScope;item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1;});
+    signature='';renderLatest();
+  }));
+  tabs.forEach(tab=>tab.addEventListener('keydown',event=>{
+    const current=tabs.indexOf(tab);
+    const next=event.key==='ArrowRight'?(current+1)%tabs.length:event.key==='ArrowLeft'?(current+tabs.length-1)%tabs.length:
+      event.key==='Home'?0:event.key==='End'?tabs.length-1:null;
+    if(next===null)return;
+    event.preventDefault();tabs[next].focus();tabs[next].click();
+  }));
+  function paint(result,diagnostics){
+    const retained=diagnostics?.display==='RETAINED',key=JSON.stringify([result,retained]);
     if(key===signature)return;signature=key;
     for(const [id,value] of [['net',result.net],['open',result.open],['positions',result.positions],['closed',result.count],['fees',result.fees]]){
       const target=$('performance-'+id);
@@ -122,23 +158,31 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
       result.availability+' · History not complete/current';
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
     const staleAggregate='STALE · Last verified aggregate as of '+asOfNote(result.statsAsOf);
-    $('performance-net-note').textContent=result.net===null?historyNote:
-      result.live&&result.statsAvailability==='STALE'?staleAggregate:'Net after recorded fees';
-    $('performance-closed-note').textContent=result.live&&result.statisticsComplete?
-      (result.statsAvailability==='STALE'?staleAggregate:'Completed trades in the last 24h'):historyNote;
+    $('performance-net-note').textContent=result.net===null?(result.statsAvailability==='STALE'?'STALE · Bybit account records':'Verified Bybit account performance unavailable'):
+      result.statsAvailability==='STALE'?'STALE · Last verified Bybit account performance':'Net after fees and funding';
+    $('performance-closed-note').textContent=result.statisticsComplete?
+      (result.statsAvailability==='STALE'?'STALE · Last verified exchange records':'Completed trades in the last 24h'):
+      result.statsAvailability==='STALE'?'STALE · Trade count evidence incomplete':'Trade count evidence unavailable';
     $('performance-open-note').textContent=result.open===null?'Valuation unavailable':
       result.openGross?(result.openStale?'STALE · Gross before fees · '+asOfNote(new Date(result.openAsOf).toISOString()):'Gross · before fees'):
       result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
-    $('performance-fees-note').textContent=result.fees===null?'Complete recorded fee evidence unavailable':result.live&&result.feesAvailability==='STALE'?'STALE · Last verified execution fees as of '+asOfNote(result.feesAsOf):'Recorded entry / exit execution fees';
+    $('performance-fees-note').textContent=result.fees===null?(result.feesAvailability==='STALE'?'STALE · Fee evidence unavailable':'Fee evidence unavailable'):
+      result.feesAvailability==='STALE'?'STALE · Last verified Bybit fees':'Recorded exchange fees';
     const rate=result.count>0?100*result.wins/result.count:null;
     const winRate=$('performance-win-rate');
     winRate.textContent=rate===null?'—':rate.toFixed(1)+'%';
     winRate.dataset.tone=rate===null?'neutral':rate>=50?'up':'down';
     const winRateAvailable=result.live?result.statisticsComplete:result.complete;
-    $('performance-win-rate-note').textContent=winRateAvailable?(result.live&&result.statsAvailability==='STALE'?'STALE · Last verified aggregate · ':'')+result.wins+' wins / '+result.count+' closed trades':result.availability+' · History not complete/current';
+    $('performance-win-rate-note').textContent=winRateAvailable?(result.statsAvailability==='STALE'?'STALE · ':'')+result.wins+' wins / '+result.count+' closed trades':result.statsAvailability==='STALE'?'STALE · Win evidence unavailable':'Win evidence unavailable';
     $('home-performance-time').textContent='Snapshot · '+(stamp(result.served_at)===null?'unavailable':new Date(result.served_at).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST');
     if(retained)$('home-performance-time').textContent+=' · Refresh failed · Showing last received data';
     if(result.live&&result.stale&&stamp(result.asOf)!==null)$('home-performance-time').textContent+=' · Stale Bybit positions as of '+new Date(result.inventoryAsOf).toLocaleTimeString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
+    const attribution=$('performance-attribution-note');
+    if(attribution){attribution.textContent=result.attributionRemainder!==null&&result.attributionRemainder!==0?
+      'Mixed / unattributed (included in Account-wide): '+money(result.attributionRemainder):'';
+      attribution.hidden=!(result.attributionRemainder!==null&&result.attributionRemainder!==0);}
+    tabs.forEach(tab=>{const active=tab.dataset.performanceScope===selectedScope;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
     window.dispatchEvent(new CustomEvent('rrr-v4-completed-trade-activity',{detail:result}));
-  });
+  }
+  window.addEventListener('rrr-v4-home-position-snapshot',event=>{lastDetail=event.detail||{};renderLatest();});
 })(typeof window==='undefined'?globalThis:window);
