@@ -36,6 +36,7 @@
         rows.sort((a,b)=>key==='name'?name(a).localeCompare(name(b)):
           (typeof b[key==='turnover'?'turnover_24h_usdt':'change_24h_pct']==='number'?b[key==='turnover'?'turnover_24h_usdt':'change_24h_pct']:-Infinity)
           -(typeof a[key==='turnover'?'turnover_24h_usdt':'change_24h_pct']==='number'?a[key==='turnover'?'turnover_24h_usdt':'change_24h_pct']:-Infinity)||name(a).localeCompare(name(b)));
+        if(window.HomeV2)return window.HomeV2.explorer(results,rows,state.catalogue,name,format);
         results.replaceChildren();
         if(!rows.length)results.append(node('p',state.catalogue?'No matching instruments.':'Verified catalogue unavailable.'));
         for(const a of rows.slice(0,30)){

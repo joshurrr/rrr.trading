@@ -68,8 +68,9 @@
     const assets=cat&&pool?[...new Map(cat.assets.filter(a=>window.MarketContext.matches(a,'crypto')
       &&pool.has(a.instrument_id.replace(/USDT$/,''))).map(a=>[a.instrument_id,{...a,name:pool.get(a.instrument_id.replace(/USDT$/,''))?.name||a.name}])).values()]:[];
     window.MarketExplorer.render(host,cat,assets,'crypto');
-    news.replaceChildren(new Option('Select a crypto asset',''));
-    for(const a of assets)news.add(new Option(a.name||a.instrument_id,a.instrument_id));
+    if(window.HomeV2)window.HomeV2.options(news,assets);
+    else news.replaceChildren(new Option('Select a crypto asset',''));
+    if(!window.HomeV2)for(const a of assets)news.add(new Option(a.name||a.instrument_id,a.instrument_id));
     news.disabled=!assets.length;
     if(assets.some(a=>a.instrument_id===selected))news.value=selected;
     else if(selected){selected='';content.textContent='Select a crypto asset to view saved news.';}

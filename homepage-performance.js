@@ -127,8 +127,11 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
   const renderLatest=()=>{
     if(!lastDetail)return;
     const diagnostics=lastDetail.diagnostics,now=diagnostics?.estimated_server_time_ms??Date.now();
-    const result=model(retention.apply(lastDetail.data,now),diagnostics,now,lastDetail.retainedPositions,selectedScope);
-    paint(result,diagnostics);
+    const data=retention.apply(lastDetail.data,now);
+    const result=model(data,diagnostics,now,lastDetail.retainedPositions,selectedScope);
+    if(scope.HomeV2)scope.HomeV2.performance(result,diagnostics,selectedScope==='ACCOUNT_WIDE'?result:
+      model(data,diagnostics,now,lastDetail.retainedPositions,'ACCOUNT_WIDE'));
+    else paint(result,diagnostics);
   };
   tabs.forEach(tab=>tab.addEventListener('click',()=>{
     selectedScope=tab.dataset.performanceScope;

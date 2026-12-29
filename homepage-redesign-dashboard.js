@@ -406,6 +406,8 @@
       cardNodes.push(card);});
       host.replaceChildren(...cardNodes);
     }
+    if(window.HomeV2)return window.HomeV2.market({rows,cardNodes,daily,intraday,retained,updated,
+      fearFace,fearValue:currentFear?value:null,breadthCondition,renderTimeframe,renderSparkline,date,fmt});
     rows.forEach((row,i)=>{
       const card=cardNodes[i];
       card.dataset.state=row.state;
