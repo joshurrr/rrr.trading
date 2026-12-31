@@ -34,9 +34,9 @@
       asset.dataset.assetAnalysisSymbol=trade.symbol;cell(row,trade.side);
       cell(row,number(trade.entry_price).toLocaleString('en-AU',{maximumSignificantDigits:10}));
       cell(row,number(trade.exit_price).toLocaleString('en-AU',{maximumSignificantDigits:10}));
-      cell(row,date(entered));
-      const duration=Math.max(0,closed-entered),hours=Math.floor(duration/3600000),minutes=Math.floor(duration%3600000/60000);
-      cell(row,hours?hours+'h '+minutes+'m':minutes+'m');cell(row,date(closed));
+      cell(row,entered===null?'Unavailable':date(entered));
+      const duration=entered===null?null:Math.max(0,closed-entered),hours=duration===null?null:Math.floor(duration/3600000),minutes=duration===null?null:Math.floor(duration%3600000/60000);
+      cell(row,duration===null?'Unavailable':hours?hours+'h '+minutes+'m':minutes+'m');cell(row,date(closed));
       const pnl=cell(row,window.HomePerformance.money(number(trade.net_pnl)));
       pnl.dataset.tone=window.HomePerformance.tone(number(trade.net_pnl));cell(row,closeReason(trade.exit_reason));cell(row,number(trade.entry_fee)===null?'Unavailable':number(trade.entry_fee).toFixed(2));cell(row,number(trade.exit_fee)===null?'Unavailable':number(trade.exit_fee).toFixed(2));body.append(row);
     }

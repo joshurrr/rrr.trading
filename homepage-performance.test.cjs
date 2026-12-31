@@ -50,6 +50,8 @@ assert.equal(model(missingAccount,{},now).net,null,'legacy managed-ledger P/L is
 assert.equal(model(missingAccount,{},now).fees,null,'legacy managed-ledger fees are not substituted');
 const staleAccount=live(now,now,{accountAvailability:'STALE',net:-5.75,fees:1.25});
 result=model(staleAccount,{},now);assert.equal(result.net,-5.75);assert.equal(result.fees,1.25);assert.equal(result.accountAvailability,'STALE');
+const exchangeHistory=live(now,now,{items:[{...trade('exchange-row',now-1000),entered_at:null}]});
+assert.equal(model(exchangeHistory,{},now).trades.length,1,'verified exchange close remains visible without invented entry time');
 const mixed=live(now,now);
 const row={availability:'AVAILABLE',mark_observed_at:iso(now),mark_expires_at:iso(now+10000),current_mark:'100'};
 mixed.open_positions.items=[{...row,unrealized_pnl:'2',financials:{estimated_net_pnl_usdt:'1.5'}},

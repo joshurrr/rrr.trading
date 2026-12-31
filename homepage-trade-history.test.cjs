@@ -47,6 +47,11 @@ const server=http.createServer((req,res)=>{let file=path.join(__dirname,new URL(
   assert.equal(await firstRow.locator('td').nth(8).innerText(),'Take Profit');
   assert.equal(await body.locator('tr').nth(1).locator('td').nth(8).innerText(),'Manual Exit');
 
+  const unknownEntry=snapshot(now+500,now+500);unknownEntry.completed_trades.items[0].entered_at=null;
+  await send(unknownEntry);
+  assert.equal(await body.locator('tr').nth(0).locator('td').nth(4).innerText(),'Unavailable');
+  assert.equal(await body.locator('tr').nth(0).locator('td').nth(5).innerText(),'Unavailable');
+
   await send(snapshot(now+1000,now+1000,'partial'));
   assert.equal(await body.locator('tr').count(),2,'partial response retains last verified history rows');
   assert.match(await page.locator('#home-closed-trades-state').innerText(),/History STALE · Last known Bybit history/);

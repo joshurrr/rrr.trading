@@ -6,7 +6,7 @@
   const money=v=>v===null?'Unavailable':(v>0?'+':'')+v.toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2})+' USDT';
   const tone=v=>v>0?'up':v<0?'down':'neutral';
   const RETENTION_MS=600000;
-  const validTrade=row=>row&&stamp(row.entered_at)!==null&&stamp(row.closed_at)!==null&&stamp(row.entered_at)<=stamp(row.closed_at)&&number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0&&typeof row.symbol==='string'&&['LONG','SHORT'].includes(row.side);
+  const validTrade=row=>row&&(row.entered_at===null||stamp(row.entered_at)!==null&&stamp(row.entered_at)<=stamp(row.closed_at))&&stamp(row.closed_at)!==null&&number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0&&typeof row.symbol==='string'&&['LONG','SHORT'].includes(row.side);
   function createRetention(){
     const saved={statistics:null,fees:null,history:null,accountPerformance:null};
     const responseTime=(data,now)=>{const served=stamp(data?.served_at);return data?.version==='live-read-api-v1'&&data.mode==='bybit_live'&&served!==null&&served<=now+30000&&now-served<120000?served:null;};
@@ -77,7 +77,7 @@
         (!fresh||(historyExpiry!==null&&historyExpiry<=now))?'STALE':history?.availability||'UNAVAILABLE';
       const asOf=stamp(history?.as_of)??now;
       const trades=(history?.items||[]).filter(row=>stamp(row.closed_at)>asOf-86400000&&
-        stamp(row.closed_at)<=asOf&&stamp(row.entered_at)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0);
+        stamp(row.closed_at)<=asOf&&(row.entered_at===null||stamp(row.entered_at)!==null)&&number(row.entry_price)>0&&number(row.exit_price)>0);
       const scopedItems=selectedScope==='ACCOUNT_WIDE'?items:known&&items.every(p=>p.entry_authority==='SOL'||p.entry_authority==='MANUAL')?
         items.filter(p=>p.entry_authority===(selectedScope==='AI_TRADING'?'SOL':'MANUAL')):null;
       const openItems=scopedItems;
