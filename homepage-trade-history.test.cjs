@@ -29,14 +29,18 @@ const server=http.createServer((req,res)=>{let file=path.join(__dirname,new URL(
         truncated:partial,items:rows,performance:{as_of:iso(asOf),expires_at:iso(asOf+60000),
           statistics:{availability:partial?'UNAVAILABLE':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),
             count_24h:empty?0:2,wins_24h:empty?0:1,net_pnl_24h:empty?'0':'1'},
-          fees:{availability:partial?'UNAVAILABLE':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),execution_fees_24h:empty?'0':'.5'}}}};
+          fees:{availability:partial?'UNAVAILABLE':'AVAILABLE',as_of:iso(asOf),expires_at:iso(asOf+60000),execution_fees_24h:empty?'0':'.5'}},
+        account_performance:{version:'bybit-account-performance-v1',availability:partial?'UNAVAILABLE':'AVAILABLE',
+          as_of:iso(asOf),source_as_of:iso(asOf),scopes:{ACCOUNT_WIDE:{net:empty?'0':'1',realized:empty?'0':'1',
+            funding:'0',fees:empty?'0':'.5',closed:empty?0:2,wins:empty?0:1}}}}};
   };
-  const send=data=>page.evaluate(data=>window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',{detail:{data}})),data);
+  const send=data=>page.evaluate(data=>window.dispatchEvent(new CustomEvent('rrr-v4-home-position-snapshot',
+    {detail:{data,diagnostics:{estimated_server_time_ms:Date.now()}}})),data);
   await send(snapshot(now,now));
   assert.equal(await body.locator('tr').count(),2);
   assert.match(await page.locator('#home-closed-summary').innerText(),/Trades Closed: 2 \| Net P\/L: \+1\.00 USDT/);
   const firstRow=body.locator('tr').nth(0);
-  assert.equal(await firstRow.locator('td').nth(0).innerText(),'BTCUSDT');
+  assert.match(await firstRow.locator('td').nth(0).innerText(),/^BTC\s+BTCUSDT$/);
   assert.equal(await firstRow.locator('td').nth(2).innerText(),'100');
   assert.match(await firstRow.locator('td').nth(5).innerText(),/^59m$/);
   assert.equal(await firstRow.locator('td').nth(7).innerText(),'-1.00 USDT');
@@ -45,7 +49,7 @@ const server=http.createServer((req,res)=>{let file=path.join(__dirname,new URL(
 
   await send(snapshot(now+1000,now+1000,'partial'));
   assert.equal(await body.locator('tr').count(),2,'partial response retains last verified history rows');
-  assert.match(await page.locator('#home-closed-trades-state').innerText(),/History STALE · Last verified ledger statistics/);
+  assert.match(await page.locator('#home-closed-trades-state').innerText(),/History STALE · Last known Bybit history/);
 
   await send(snapshot(now+2000,now+2000,'empty'));
   assert.equal(await body.locator('tr').count(),1,'verified empty history renders the explicit empty state row');

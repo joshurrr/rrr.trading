@@ -162,6 +162,11 @@ render(live(now,now,{statsAvailability:'UNAVAILABLE',feesAvailability:'UNAVAILAB
 assert.match(nodes.get('performance-net-note').textContent,/STALE · Last verified Bybit account performance/);
 assert.match(nodes.get('performance-fees-note').textContent,/STALE · Last verified Bybit fees/);
 assert.match(nodes.get('performance-win-rate-note').textContent,/STALE/);
+assert.match(nodes.get('home-performance-time').textContent,/Bybit financial source.*STALE.*Last known values/);
+assert.equal(nodes.get('home-performance-time').dataset.tone,'warning');
+render(live(now+1000,now+1000,{net:6.5,fees:.2}));
+assert.match(nodes.get('home-performance-time').textContent,/Bybit financial source.*Current/);
+assert.notEqual(nodes.get('home-performance-time').dataset.tone,'warning');
 assert(!/STANDALONE_PAPER|PAIRED_PAPER|MANUAL_BYBIT_MIRROR|paper-read-api-v1/.test(fs.readFileSync('homepage-performance.js','utf8')),
   'Trading Performance has no legacy paper source path');
 assert(!/fetch\(|setInterval\(/.test(fs.readFileSync('homepage-performance.js','utf8')),'display code does not add polling');

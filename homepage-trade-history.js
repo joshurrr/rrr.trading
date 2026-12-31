@@ -21,7 +21,8 @@
     summary.textContent='Trades Closed: '+(data.count===null?'Unavailable':data.count)+' | Net P/L: '+window.HomePerformance.money(data.net);
     if(!['AVAILABLE','PARTIAL','STALE'].includes(data.availability)||!Array.isArray(data.trades)){unavailable('Closed trade history unavailable · complete, validated V4 ledger evidence is missing.');return;}
     const status=data.availability==='STALE'?
-      'History STALE · Last verified ledger statistics as of '+(stamp(data.asOf)===null?'timestamp unavailable':date(data.asOf)):
+      'History STALE · Last known Bybit history as of '+(stamp(data.financialAsOf)===null?'timestamp unavailable':date(data.financialAsOf))+
+        (stamp(data.financialAsOf)===null?'':' · '+Math.floor(Math.max(0,Date.now()-stamp(data.financialAsOf))/3600000)+'h old'):
       data.complete?'':'History '+data.availability+' · Display rows incomplete; aggregate metrics reported separately.';
     state.textContent=status;body.replaceChildren();
     if(!data.trades.length){unavailable(data.complete&&data.availability!=='STALE'?'No trades closed in the last 24 hours.':status);return;}
