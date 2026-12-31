@@ -22,6 +22,16 @@ for(const flag of [true,false,null,undefined,'false']){
   const snapshot={...live(now,now),entry_capacity_available:flag};
   assert.equal(model(snapshot,now).capacityAvailable,typeof flag==='boolean'?flag:null);
 }
+{
+  const d=live(now,now);
+  d.entry_capacity={position_limit:3,occupied_slots:0,availability:'STALE',
+    inventory_as_of:d.open_positions.as_of,inventory_expires_at:d.open_positions.expires_at};
+  assert.equal(model(d,{},now).positionLimit,3);
+  assert.equal(model(d,{},now).availableSlots,null);
+  Object.assign(d.entry_capacity,{availability:'CURRENT',reserved_slots:1,available_slots:2,
+    as_of:iso(now),expires_at:iso(now+30000)});
+  assert.equal(model(d,{},now).availableSlots,2);
+}
 let merged=cache.apply(complete,now),result=model(merged,{},now);
 assert.equal(result.net,2);assert.equal(result.fees,.4);assert.equal(result.trades.length,1);
 assert.equal(result.trades[0].funding,'-0.25','verified history retains its funding field');

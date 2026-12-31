@@ -112,7 +112,7 @@
     const full=r.capacityAvailable===false||(r.positionLimit!=null&&r.positions>=r.positionLimit);
     metric('positions',r.positions===null?'Unavailable':r.positions+(r.positionLimit==null?'':' / '+r.positionLimit)+(r.stale?' Last Seen':' Active'),
       tone(r.positions),r.positions===null?'Inventory unavailable':r.stale?'Last verified inventory':full?'Position limit reached':
-      r.positionLimit!=null?(r.positionLimit-r.positions)+' available':r.capacityAvailable?'Below position limit':'Capacity unknown');
+      r.availableSlots!=null?r.availableSlots+' available':r.positionLimit!=null?'Free slots unverified':r.capacityAvailable?'Below position limit':'Capacity unknown');
     attr($('performance-positions-note'),'data-tone',!r.stale&&full?'limit':'neutral');
     const attribution=$('performance-attribution-note');
     hidden(attribution,!r.attributionRemainder);

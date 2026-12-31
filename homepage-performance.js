@@ -52,6 +52,13 @@
       const items=Array.isArray(source?.items)?source.items:null;
       const available=!retained&&fresh&&source?.verified_inventory===true&&source?.inventory_availability==='AVAILABLE'&&items!==null&&stamp(source.expires_at)>now;
       const known=source?.verified_inventory===true&&['AVAILABLE','STALE'].includes(source?.inventory_availability)&&items!==null;
+      const cap=data.entry_capacity;
+      const matched=available&&cap?.occupied_slots===items.length&&Number.isInteger(cap.position_limit)&&cap.position_limit>0;
+      const current=matched&&cap.availability==='CURRENT'&&stamp(cap.as_of)<=now&&stamp(cap.expires_at)>now&&
+        Number.isInteger(cap.available_slots)&&cap.available_slots>=0&&Number.isInteger(cap.reserved_slots)&&
+        cap.reserved_slots>=0&&cap.occupied_slots+cap.reserved_slots+cap.available_slots===cap.position_limit;
+      const inventoryOnly=matched&&cap.availability==='STALE'&&stamp(cap.inventory_as_of)===stamp(source.as_of)&&
+        stamp(cap.inventory_expires_at)===stamp(source.expires_at);
       const account=history?.account_performance;
       const financialAsOf=stamp(account?.source_as_of??account?.as_of);
       const scopeName=({ACCOUNT_WIDE:'ACCOUNT_WIDE',AI_TRADING:'AI_ORIGIN',MANUAL_TRADING:'MANUAL_ORIGIN'})[selectedScope]||'ACCOUNT_WIDE';
@@ -112,8 +119,9 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
         statisticsComplete,
         openGross,openStale:staleNet||staleGross,openAsOf:Number.isFinite(openAsOf)?openAsOf:null,
-        positionLimit:selectedScope==='ACCOUNT_WIDE'&&Number.isInteger(data.position_limit)&&data.position_limit>0?data.position_limit:null,
-        capacityAvailable:selectedScope==='ACCOUNT_WIDE'&&available&&typeof data.entry_capacity_available==='boolean'?data.entry_capacity_available:null,
+        positionLimit:selectedScope==='ACCOUNT_WIDE'&&(current||inventoryOnly)?cap.position_limit:null,
+        availableSlots:selectedScope==='ACCOUNT_WIDE'&&current?cap.available_slots:null,
+        capacityAvailable:selectedScope==='ACCOUNT_WIDE'&&available?(cap?(current?cap.available_slots>0:null):typeof data.entry_capacity_available==='boolean'?data.entry_capacity_available:null):null,
         positions:openKnown?openItems.length:null,shorts:openKnown?openItems.filter(p=>p.side==='SHORT').length:null,
         longs:openKnown?openItems.filter(p=>p.side==='LONG').length:null,sources:null};
     }
@@ -162,7 +170,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
     else if(result.capacityAvailable===false){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
     else if(result.positionLimit===null){positionsNote.textContent=result.capacityAvailable===true?'Below position limit':'Capacity unknown';positionsNote.dataset.tone='neutral';}
     else if(result.positions>=result.positionLimit){positionsNote.textContent='Position limit reached';positionsNote.dataset.tone='limit';}
-    else{positionsNote.textContent=(result.positionLimit-result.positions)+' available';positionsNote.dataset.tone='neutral';}
+    else{positionsNote.textContent=result.availableSlots==null?'Free slots unverified':result.availableSlots+' available';positionsNote.dataset.tone='neutral';}
 const historyNote=result.availability==='STALE'?'STALE · Last verified history as of '+(stamp(result.inventoryAsOf)===null?'unavailable':new Date(result.asOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):
       result.availability+' · History not complete/current';
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
