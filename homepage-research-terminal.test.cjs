@@ -6,7 +6,7 @@ const path = require('node:path');
   const browser = await chromium.launch({channel:'msedge',headless:true});
   try {
     const page = await browser.newPage();
-    await page.setContent('<article id="home-research-terminal"><span class="home-terminal-status"></span><div class="home-terminal-viewport"><ol class="home-terminal-events"></ol></div><p class="home-terminal-empty"></p><h3 id="home-terminal-title"></h3></article>');
+    await page.setContent('<article id="home-research-terminal"><span class="home-terminal-status"></span><h3 id="home-terminal-title"></h3><div class="home-terminal-credit-banner" hidden><strong>API CREDITS EXHAUSTED</strong><span>AI assessments unavailable. Top up API credits.</span><span>Automatic recovery will be attempted.</span></div><div class="home-terminal-viewport"><ol class="home-terminal-events"></ol></div><p class="home-terminal-empty"></p></article>');
     await page.evaluate(() => {
       window.matchMedia = () => ({matches:true});
       window.fetch = async () => new Response(JSON.stringify(window.telemetry));
@@ -84,6 +84,16 @@ const path = require('node:path');
     await page.evaluate(() => {window.telemetry.phase='DISABLED';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI trading paused');
+    await page.evaluate(() => {window.telemetry.sol_credit_balance_exhausted=true;});
+    await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
+    await page.waitForFunction(()=>document.querySelector('.home-terminal-status').textContent === 'BLOCKED');
+    assert.equal(await page.locator('.home-terminal-credit-banner').isVisible(),true);
+    assert.equal(await page.locator('.home-terminal-viewport').isVisible(),true);
+    assert.equal(await page.locator('#home-terminal-title').textContent(),'AI assessments blocked – automatic recovery pending');
+    await page.evaluate(() => {window.telemetry.sol_credit_balance_exhausted=false;});
+    await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
+    await page.waitForFunction(()=>document.querySelector('.home-terminal-status').textContent === 'DISABLED');
+    assert.equal(await page.locator('.home-terminal-credit-banner').isVisible(),false);
 
     const feedPage = await browser.newPage();
     await feedPage.setContent('<article id="home-research-terminal"><span class="home-terminal-status"></span><div class="home-terminal-viewport"><ol class="home-terminal-events"></ol></div><p class="home-terminal-empty"></p><h3 id="home-terminal-title"></h3></article>');

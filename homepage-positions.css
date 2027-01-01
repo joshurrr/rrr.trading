@@ -161,9 +161,11 @@
 }
 
 #home #v4-overview .home-terminal-credit-banner {
-  margin:0 0 9px; padding:7px 9px; border:1px solid #bf4654; border-radius:5px;
-  background:#35141c; color:#ff6676; text-align:center; font-size:14px; font-weight:800;
+  display:grid; gap:2px; margin:8px 0 9px; padding:8px 10px; border:1px solid #bf4654; border-radius:5px;
+  background:#35141c; color:#ff8590; text-align:center; font-size:13px; line-height:1.4; font-weight:600;
 }
+#home #v4-overview .home-terminal-credit-banner[hidden] { display:none; }
+#home #v4-overview .home-terminal-credit-banner strong { color:#ff6676; font-size:14px; letter-spacing:.035em; }
 #home .home-terminal-header { position:relative; display:flex; align-items:center; gap:8px; padding-bottom:5px; border-bottom:1px solid #174254; }
 #home .home-terminal-logo { display:grid; place-items:center; border-radius:50%; background:#203c4c; color:#66ddf3; }
 #home .home-terminal-radar-sweep { transform-origin:center; }
@@ -171,6 +173,7 @@
  #home :is(.home-terminal-status,.home-terminal-viewport) { font-family:ui-monospace,Consolas,"Liberation Mono",monospace; }
 #home .home-terminal-indicators { position:relative; text-align:right; min-width:8ch; align-self:flex-start; }
 #home .home-terminal-status { color:#a4b7c6; font-size:11px; font-weight:700; white-space:nowrap; }
+#home .home-research-terminal[data-state="BLOCKED"] .home-terminal-status { color:#ff6676; }
 #home .home-terminal-status::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; vertical-align:1px; background:currentColor; }
 #home .home-research-terminal[data-state="LIVE"] .home-terminal-status { color:#54f0b7; }
 #home .home-research-terminal:is([data-state="LIVE"],[data-state="DEGRADED"]) .home-terminal-status::before { box-shadow:0 0 7px #54f07e8c; animation:home-terminal-pulse 2.8s ease-in-out infinite; }

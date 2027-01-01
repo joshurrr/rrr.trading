@@ -9,6 +9,7 @@
   const list = terminal.querySelector('.home-terminal-events');
   const empty = terminal.querySelector('.home-terminal-empty');
   const heading = terminal.querySelector('#home-terminal-title');
+  const creditWarning = terminal.querySelector('.home-terminal-credit-banner');
   const categories = new Set(['SCAN', 'FILTER', 'ANALYSIS', 'TECHNICAL', 'NEWS', 'MONITOR', 'RANK', 'AI', 'REJECTED', 'APPROVED', 'TRADE',
     'MARKET', 'POSITION', 'REVIEW', 'RISK', 'STATUS']);
   const phases = new Set(['RESEARCHING', 'WAITING', 'MONITORING', 'DEGRADED', 'DISABLED']);
@@ -81,7 +82,7 @@
       }
       if (row.category === 'SCAN' || row.category === 'FILTER' || row.category === 'RANK' ||
           (row.category === 'REJECTED' && /unavailable|could not be verified|failed validation/i.test(msg)) ||
-          (row.category === 'AI' && /Worker ran \d+ entry assessments?/.test(msg)) ||
+          (row.category === 'AI' && /SOL assessments attempted: \d+\./.test(msg)) ||
           (row.category === 'REJECTED' && /chose NO TRADE/i.test(msg))) {
         bucket(windows, win).push(row); continue;
       }
@@ -144,7 +145,7 @@
       if (ranks.length) retain('rank:'+win, derived('rank:'+win,rankItems,'RANK',
         'Top opportunities: '+ranks.slice(0,3).map(r=>'#'+r.rank+' '+r.name+(r.side?' '+r.side:'')+(r.score?' · opportunity score '+r.score:'')).join(' · ')+'.').row);
       else for (const row of rankItems) retain(JSON.stringify([row.at,row.category,row.message]),row);
-      const assessments=items.filter(r=>r.category==='AI' && /Worker ran \d+ entry assessments?/.test(r.message));
+      const assessments=items.filter(r=>r.category==='AI' && /SOL assessments attempted: \d+\./.test(r.message));
       if (assessments.length) retain('assessments:'+win,derived('assessments:'+win,assessments,'AI',latest(assessments).message).row);
       const missing = items.filter(r => r.category === 'REJECTED' && /unavailable|could not be verified|failed validation/i.test(r.message));
       if (missing.length) {
@@ -200,7 +201,13 @@
     let delay = current ? telemetry.expiresAt - now : Infinity;
     const worker = telemetry?.components.find(row => row.label === 'Trading worker');
     if (current) for (const component of telemetry.components) if (component.expiresAt > now) delay = Math.min(delay, component.expiresAt - now);
-    if (current) {
+    const creditBlocked = telemetry?.creditBalanceExhausted === true;
+    if (creditWarning) creditWarning.hidden = !creditBlocked;
+    if (creditBlocked) {
+      title = 'AI assessments blocked – automatic recovery pending';
+      phase = 'DEGRADED';
+      label = 'BLOCKED';
+    } else if (current) {
       phase = telemetry.phase;
       const windows = telemetry.windows;
       const workerAvailable = windows?.workerAvailable && (!worker || (worker.state === 'CURRENT' && now < worker.expiresAt));
