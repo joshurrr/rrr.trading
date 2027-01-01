@@ -217,11 +217,14 @@
       const fullCapacity = capacityFresh && slots === 0;
       const suffix = slots === null ? ' – slot availability unknown' : ` – ${slots} slot${slots === 1 ? '' : 's'} available`;
       if (phase === 'DISABLED') title = 'AI trading paused';
-      else if (!workerAvailable || phase === 'DEGRADED' ||
-          (windows?.entryPaused && !capacityPause) ||
-          ['BLOCKED','FAILED','UNAVAILABLE'].includes(entry?.state) ||
-          (capacityPause && !(fullCapacity || verifiedInventoryFull))) {
+      else if ((windows?.entryPaused && !capacityPause) || entry?.state === 'BLOCKED') {
         title = 'AI entries temporarily blocked'; phase = 'DEGRADED';
+      }
+      else if (!workerAvailable || phase === 'DEGRADED' || ['FAILED','UNAVAILABLE'].includes(entry?.state)) {
+        title = 'AI monitoring delayed – entry status unknown'; phase = 'DEGRADED';
+      }
+      else if (capacityPause && !(fullCapacity || verifiedInventoryFull)) {
+        title = 'Position limit reported – checking current positions'; phase = 'DEGRADED';
       }
       else if (capacityPause || fullCapacity || verifiedInventoryFull) {
         title = `AI monitoring – ${cap.occupiedSlots} of ${cap.positionLimit} positions filled`;

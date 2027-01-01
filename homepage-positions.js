@@ -215,7 +215,7 @@
         if(socket!==tickerSocket)return;
         socket.send(JSON.stringify({op:'subscribe',args:[...tickerSymbols].sort().map(symbol=>'tickers.'+symbol)}));
         tickerPingTimer=setInterval(()=>{if(socket===tickerSocket&&socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({op:'ping'}));},20000);
-        tickerApplyTimer=setInterval(applyTickerQuotes,5000);
+        tickerApplyTimer=setInterval(applyTickerQuotes,1000);
       };
       socket.onmessage=receiveTicker;
       socket.onerror=()=>{};
@@ -587,7 +587,8 @@
       const active=number(protection.active_stop), mark=fresh?number(p.current_mark):null;
       const protectionCurrent=p.position_type!=='BYBIT_LIVE'||availableInventory&&
         (!protection.expires_at||stamp(protection.expires_at)>sourceNow());
-      const lastStop=p.position_type==='BYBIT_LIVE'&&!protectionCurrent?number(protection.last_verified_stop):null;
+      const lastStop=p.position_type==='BYBIT_LIVE'&&!protectionCurrent
+        ?number(protection.last_verified_stop)??(knownStatus!=='UNKNOWN'?active:null):null;
       const validStop=protectionCurrent&&['PROTECTED','ORIGINAL STOP'].includes(knownStatus)&&active>0&&['LONG','SHORT'].includes(p.side)&&number(p.quantity)>0&&number(p.entry_price)>0;
       const stopNet=validStop?number(p.financials?.estimated_net_stop_pnl_usdt):null;
       const statusName=validStop?(stopNet>0?'PROFIT LOCKED':'STOP ACTIVE'):
@@ -637,7 +638,7 @@
         (attempt&&attempt!=='COMPLETED'?'Latest attempt: '+attempt.toLowerCase()+' · ':'')+
         (executionResult==='BLOCKED'?'Execution blocked · decision retained':outcome)));
       const distance=validStop&&mark>0?(p.side==='LONG'?mark-active:active-mark)/mark*100:null;
-      writeText(find('.home-position-stopline'),'Stop: '+(validStop?price(active):lastStop>0?price(lastStop)+' (last verified)':'Unavailable')+' | Distance: '+(distance===null?'Unavailable':distance.toFixed(2)+'%')+' | Est. net P/L if stopped: '+signedMoney(stopNet));
+      writeText(find('.home-position-stopline'),'Stop: '+(validStop?price(active):lastStop>0?price(lastStop)+' (last verified) · '+date(protection.observed_at??source?.as_of,'medium'):'Unavailable')+' | Distance: '+(distance===null?'Unavailable':distance.toFixed(2)+'%')+' | Est. net P/L if stopped: '+signedMoney(stopNet));
       const values=card.querySelectorAll('.home-protection-fields dd');
       writeText(values[0],number(protection.estimated_stop_pnl_usdt)===null?'\u2014':signedMoney(protection.estimated_stop_pnl_usdt));
       writeText(values[1],stop(protection.original_stop));

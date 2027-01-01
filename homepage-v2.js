@@ -202,7 +202,7 @@
     pending=true;
     const started=performance.now(),controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),10000);
-    let accepted=false,http_status=null,correlation_id=null;
+    let nextPoll=pollMs,accepted=false,http_status=null,correlation_id=null;
     try{
       const response=await fetch('https://v4.rrr.trading/v4/live',{
         credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal
@@ -212,7 +212,14 @@
       const data=await response.json();
       if(data?.version!=='live-read-api-v1'||data.mode!=='bybit_live')throw Error('VALIDATION_FAILED');
       accepted=cache.accept(data,{http_status,correlation_id});
-      if(accepted)lastSuccess=Date.parse(data.served_at);
+      if(accepted){
+        lastSuccess=Date.parse(data.served_at);
+        // Leave time for a replacement observation and its round trip.
+        // Never move the server's expiry or overlap requests.
+        const remaining=Date.parse(data.open_positions?.expires_at)-lastSuccess;
+        if(data.open_positions?.items?.length&&Number.isFinite(remaining))
+          nextPoll=Math.min(pollMs,Math.max(5000,remaining-7000));
+      }
     }catch(error){
       const invalid=error instanceof SyntaxError||error.message==='VALIDATION_FAILED';
       cache.fail({state:controller.signal.aborted?'API_TIMEOUT':invalid?'VALIDATION_FAILED':'API_UNAVAILABLE',
@@ -221,7 +228,7 @@
       clearTimeout(timeout);pending=false;
       failures=accepted?0:failures+1;
       clearTimeout(pollTimer);
-      if(!document.hidden)pollTimer=setTimeout(refresh,Math.max(0,pollMs-(performance.now()-started)));
+      if(!document.hidden)pollTimer=setTimeout(refresh,Math.max(1000,nextPoll-(performance.now()-started)));
     }
     present();
     attr(root,'aria-busy','false');

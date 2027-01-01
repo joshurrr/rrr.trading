@@ -57,7 +57,7 @@ const path = require('node:path');
 
     snapshot.entry_capacity={...snapshot.entry_capacity,availability:'STALE',expires_at:at(-1)};
     await publish();
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'Position limit reported – checking current positions');
     assert.equal(await page.locator('.home-terminal-status').textContent(),'DEGRADED');
 
     snapshot.entry_capacity={version:'live-entry-capacity-v1',availability:'STALE',reason:'capacity_evidence_expired',
@@ -72,10 +72,13 @@ const path = require('node:path');
     snapshot.open_positions.expires_at=at(-1);
     snapshot.entry_capacity.inventory_expires_at=at(-1);
     await publish();
-    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'Position limit reported – checking current positions');
     assert.equal(await page.locator('.home-terminal-status').textContent(),'DEGRADED');
 
     await page.evaluate(() => {window.telemetry.phase='DEGRADED';});
+    await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
+    await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI monitoring delayed – entry status unknown');
+    await page.evaluate(() => {window.telemetry.assessment_windows.entry_restriction_code='PROTECTION_UNAVAILABLE';});
     await page.locator('#home-research-terminal').evaluate(node=>{node.hidden=true;node.hidden=false;});
     await page.waitForFunction(()=>document.querySelector('#home-terminal-title').textContent === 'AI entries temporarily blocked');
     await page.evaluate(() => {window.telemetry.phase='DISABLED';});
