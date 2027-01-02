@@ -16,6 +16,9 @@
   };
   const money = value => { const n = number(value); return n === null ? 'Unavailable' : new Intl.NumberFormat('en-AU', {minimumFractionDigits:2, maximumFractionDigits:2}).format(n) + ' USDT'; };
   const price = value => { const n = number(value); return n === null ? 'Unavailable' : new Intl.NumberFormat('en-AU', {maximumSignificantDigits:8}).format(n); };
+  const historyPrice = value => number(value) === null ? '—' : price(value);
+  const historyFee = value => { const n = number(value); return n === null ? '—' : new Intl.NumberFormat('en-AU', {minimumFractionDigits:2,maximumFractionDigits:2}).format(n); };
+  const historyDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? date(value) : '—';
   const text = value => typeof value === 'string' && value.trim() ? value.slice(0, 180) : 'Unknown';
   const date = value => {
     if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return 'Time unavailable';
@@ -132,15 +135,17 @@
     if (status === 'UNAVAILABLE' || !Array.isArray(source.items)) return empty('trades-list', 'Completed demo trades unavailable.');
     if (!source.items.length) return empty('trades-list', 'No completed demo trades recorded.');
     const table = el('table', undefined, 'paper-trades'); table.setAttribute('aria-label', 'Completed demo trades');
-    const labels = ['Asset / side', 'Entry → exit · USDT', 'Opened · AEST', 'Closed · AEST', 'Realised P/L', 'Exit reason'];
+    const labels = ['Asset / side', 'Entry authority', 'Entry → exit · USDT', 'Opened · AEST', 'Closed · AEST', 'Entry / exit fees · USDT', 'Realised P/L', 'Exit reason'];
     const thead = el('thead'), header = el('tr');
     for (const label of labels) { const th = el('th', label); th.scope = 'col'; header.append(th); } thead.append(header);
     const body = el('tbody');
     for (const item of source.items) {
       const row = el('tr'), asset = el('th'), symbol=el('span',text(item.symbol)); symbol.dataset.assetAnalysisSymbol=item.symbol;asset.append(symbol);asset.scope = 'row'; asset.append(el('small', text(item.exchange) + ' · DEMO'), side(item.side)); row.append(asset);
-      const values = [price(item.entry_price) + ' → ' + price(item.exit_price), date(item.entered_at), date(item.closed_at), money(item.realized_pnl), reason(item.exit_reason)];
+      const authority = item.entry_authority === 'SOL' ? 'SOL' : item.entry_authority === 'MANUAL' ? 'Manual' : '—';
+      const values = [authority, historyPrice(item.entry_price) + ' → ' + historyPrice(item.exit_price), historyDate(item.entered_at), historyDate(item.closed_at),
+        historyFee(item.entry_fee) + ' / ' + historyFee(item.exit_fee), money(item.realized_pnl), reason(item.exit_reason)];
       values.forEach((value, i) => { const td = el('td'); const label = el('span', labels[i+1], 'cell-label'); label.setAttribute('aria-hidden','true'); td.append(label, el('span', value));
-        if (i === 3) { pnlTone(td, item.realized_pnl); td.append(el('small', 'Net after fees: ' + money(item.net_pnl))); } row.append(td); }); body.append(row);
+        if (i === 5) { pnlTone(td, item.realized_pnl); td.append(el('small', 'Net after fees: ' + money(item.net_pnl))); } row.append(td); }); body.append(row);
     }
     table.append(thead, body); $('trades-list').replaceChildren(table);
   }

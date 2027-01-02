@@ -62,6 +62,18 @@ const staleAccount=live(now,now,{accountAvailability:'STALE',net:-5.75,fees:1.25
 result=model(staleAccount,{},now);assert.equal(result.net,-5.75);assert.equal(result.fees,1.25);assert.equal(result.accountAvailability,'STALE');
 const exchangeHistory=live(now,now,{items:[{...trade('exchange-row',now-1000),entered_at:null}]});
 assert.equal(model(exchangeHistory,{},now).trades.length,1,'verified exchange close remains visible without invented entry time');
+{
+  const amounts=['2.14060925','2.39698031','2.30336768','1.5','3.03758956'];
+  const rows=amounts.map((amount,index)=>({id:'close-'+index,symbol:'ASSET'+index+'USDT',side:'LONG',closed_at:iso(now-index),
+    entered_at:index<2?iso(now-60000-index):null,entry_price:index<2?'9':null,exit_price:index<2?'10':null,
+    net_pnl:amount,realized_pnl:amount,entry_fee:null,exit_fee:null,entry_authority:index===2?'SOL':'MANUAL'}));
+  const five=live(now,now,{items:rows,count:5,wins:5,net:'11.37854680',fees:0});
+  const accepted=createRetention().apply(five,now),fiveResult=model(accepted,{},now);
+  assert.equal(fiveResult.trades.length,5,'retention and summary projection keep all five closes with optional metadata missing');
+  assert.equal(fiveResult.count,5);
+  assert.equal(fiveResult.net,11.3785468);
+  assert.equal(fiveResult.trades[2].entry_authority,'SOL');
+}
 const mixed=live(now,now);
 const row={availability:'AVAILABLE',mark_observed_at:iso(now),mark_expires_at:iso(now+10000),current_mark:'100'};
 mixed.open_positions.items=[{...row,unrealized_pnl:'2',financials:{estimated_net_pnl_usdt:'1.5'}},

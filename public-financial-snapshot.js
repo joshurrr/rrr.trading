@@ -49,6 +49,16 @@
     const entered=stamp(row?.entered_at),closed=stamp(row?.closed_at);
     return !!row&&typeof row==='object'&&!Array.isArray(row)&&entered!==null&&closed!==null&&entered<=closed&&closed<=asOf&&number(row.realized_pnl)!==null&&number(row.net_pnl)!==null&&number(row.entry_price)>0&&number(row.exit_price)>0&&typeof row.symbol==='string'&&!!row.symbol.trim()&&['LONG','SHORT'].includes(row.side);
   }
+  function validClosedBybitTrade(row,served) {
+    const closed=stamp(row?.closed_at);
+    return !!row&&typeof row==='object'&&!Array.isArray(row)&&closed!==null&&closed<=served&&
+      typeof row.symbol==='string'&&!!row.symbol.trim()&&['LONG','SHORT'].includes(row.side)&&
+      number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&
+      (!row.exchange||row.exchange==='bybit')&&
+      (!row.instrument_type||row.instrument_type==='linear_perpetual')&&
+      (!row.identity||(row.identity.exchange==='bybit'&&row.identity.instrument_id===row.symbol&&
+        row.identity.instrument_type==='linear_perpetual'));
+  }
   function tradesView(source,served,wallet) {
     const unavailable=reason=>({data:{availability:'UNAVAILABLE',as_of:source?.as_of||null,items:[],reasons:[reason]},state:state('UNAVAILABLE',reason)});
     if(!source||!['AVAILABLE','PARTIAL','STALE'].includes(source.availability)||!Array.isArray(source.items))return unavailable('closed_trades_missing_or_unavailable');
@@ -76,13 +86,13 @@
           typeof row.symbol==='string'&&row.symbol.trim()&&['LONG','SHORT'].includes(row.side)&&
           number(row.entry_price)>0&&number(row.quantity)>0&&row.entered_at===null;
       };
-      const filter=(source,valid)=>{
+      const filter=(source,valid,inventory=false)=>{
         if(!Array.isArray(source?.items))return {availability:'UNAVAILABLE',items:[]};
         const items=source.items.filter(valid);
         return items.length===source.items.length?{...source,items}:
-          {...source,items,availability:'PARTIAL',inventory_availability:'PARTIAL'};
+          {...source,items,availability:'PARTIAL',...(inventory?{inventory_availability:'PARTIAL'}:{})};
       };
-      let positions=filter(data.open_positions,row=>identity(row)||verifiedBybitPosition(row));
+      let positions=filter(data.open_positions,row=>identity(row)||verifiedBybitPosition(row),true);
       const seen=new Set();
       const unique=positions.items.filter(row=>{
         const key=JSON.stringify([row.exchange||row.identity?.exchange,
@@ -94,8 +104,7 @@
         availability:'PARTIAL',inventory_availability:'PARTIAL',
         reasons:[...(positions.reasons||[]),'duplicate_position_rows_omitted']};
       const trades=Array.isArray(data.completed_trades?.items)
-        ?filter(data.completed_trades,row=>identity(row)&&number(row.exit_price)>0&&
-          stamp(row.closed_at)!==null&&stamp(row.closed_at)>=stamp(row.entered_at)&&stamp(row.closed_at)<=served)
+        ?filter(data.completed_trades,row=>validClosedBybitTrade(row,served))
         :{...(data.completed_trades||{}),availability:'UNAVAILABLE',items:[]};
       const wallet={availability:'UNAVAILABLE',as_of:data.wallet?.as_of,revision:data.wallet?.revision};
       return {data:{...data,wallet,open_positions:positions,completed_trades:trades},

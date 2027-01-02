@@ -17,6 +17,20 @@ const unverified=validate({version:'live-read-api-v1',mode:'bybit_live',served_a
   completed_trades:{availability:'UNAVAILABLE',items:[]}});
 assert.equal(unverified.data.open_positions.items.length,0,'unverified position row is not accepted as inventory');
 {
+  const amounts=['2.14060925','2.39698031','2.30336768','1.5','3.03758956'];
+  const symbols=['UNIUSDT','SUIUSDT','HBARUSDT','BTCUSDT','ETHUSDT'];
+  const rows=amounts.map((amount,index)=>({id:'close-'+index,symbol:symbols[index],exchange:'bybit',instrument_type:'linear_perpetual',
+    identity:{exchange:'bybit',instrument_id:symbols[index],instrument_type:'linear_perpetual'},side:'LONG',closed_at:iso(now-index),
+    net_pnl:amount,realized_pnl:amount,entry_authority:index===2?'SOL':'MANUAL',
+    ...(index<2?{entered_at:iso(now-60000-index),entry_price:'9',exit_price:'10'}:{entered_at:null,entry_price:null,exit_price:null})}));
+  const snapshot=validate({version:'live-read-api-v1',mode:'bybit_live',served_at:iso(now),wallet:{},
+    open_positions:{availability:'AVAILABLE',inventory_availability:'AVAILABLE',verified_inventory:true,items:[]},
+    completed_trades:{availability:'AVAILABLE',as_of:iso(now),items:rows}});
+  assert.equal(snapshot.data.completed_trades.items.length,5,'optional entry and exit metadata does not drop verified closes');
+  assert.equal(snapshot.data.completed_trades.items[2].entry_authority,'SOL','verified entry attribution survives projection');
+  assert.equal(snapshot.data.completed_trades.items.reduce((sum,row)=>sum+Number(row.net_pnl),0).toFixed(8),'11.37854680');
+}
+{
   const prior=globalThis.localStorage,values=new Map();
   globalThis.localStorage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
   try{
