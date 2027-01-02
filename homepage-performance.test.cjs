@@ -35,6 +35,18 @@ for(const flag of [true,false,null,undefined,'false']){
 let merged=cache.apply(complete,now),result=model(merged,{},now);
 assert.equal(result.net,2);assert.equal(result.fees,.4);assert.equal(result.trades.length,1);
 assert.equal(result.trades[0].funding,'-0.25','verified history retains its funding field');
+{
+  const exchange=live(now,now);
+  Object.assign(exchange.completed_trades.account_performance.scopes.ACCOUNT_WIDE,
+    {closed_pnl:'10',embedded_funding:'0.2',funding:'-0.1',net:'9.7',closed_fees:'0.5'});
+  const projection=model(exchange,{},now);
+  assert.equal((projection.closedPnl-projection.embeddedFunding+projection.funding).toFixed(8),projection.net.toFixed(8));
+  assert.equal(projection.closedFees,.5);
+  const latest=createRetention();
+  latest.apply(exchange,now);
+  const newer=live(now+1000,now+1000,{net:50,historyAvailability:'PARTIAL',truncated:true});
+  assert.equal(model(latest.apply(newer,now),{},now).net,9.7);
+}
 assert.equal(result.positions,0);assert.equal(result.open,0,'verified Bybit flat inventory is a valid zero');
 assert.equal(model(complete,{},now,null,'AI_TRADING').positions,0);
 assert.equal(model(complete,{},now,null,'AI_TRADING').open,0);

@@ -92,15 +92,15 @@
     });
   }
 
-  function paintPerformance(r,diagnostics,account){
+  function paintPerformance(r,diagnostics){
     const {money,tone}=window.HomePerformance;
     const metric=(id,value,colour,note)=>{
       const node=$('performance-'+id);
       text(node,value);attr(node,'data-tone',colour);text($('performance-'+id+'-note'),note);
     };
     const stale=state=>state==='STALE'?'STALE \u00b7 ':'';
-    metric('net',money(r.net),tone(r.net),stale(r.statsAvailability)+(r.net===null?'Account performance unavailable':'Net after fees and funding'));
-    metric('fees',money(r.fees).replace(/^\+/,''),'neutral',stale(r.feesAvailability)+(r.fees===null?'Fee evidence unavailable':'Recorded exchange fees'));
+    metric('net',money(r.net),tone(r.net),stale(r.statsAvailability)+window.HomePerformance.netNote(r));
+    metric('fees',money(r.fees).replace(/^\+/,''),'neutral',stale(r.feesAvailability)+window.HomePerformance.feeNote(r));
     metric('open',money(r.open),tone(r.open),r.open===null?'Valuation unavailable':
       (r.openStale?'STALE \u00b7 ':'')+(r.openGross?'Gross before fees':'Estimated net incl. closing fees')+
       (r.openStale&&Number.isFinite(r.openAsOf)?' \u00b7 '+date(new Date(r.openAsOf).toISOString()):''));
@@ -117,10 +117,10 @@
     const attribution=$('performance-attribution-note');
     hidden(attribution,!r.attributionRemainder);
     if(r.attributionRemainder)text(attribution,'Mixed / unattributed (included in Account-wide): '+money(r.attributionRemainder));
-    text($('home-performance-time'),'Snapshot \u00b7 '+date(r.served_at)+
+    text($('home-performance-time'),'Snapshot \u00b7 '+date(r.financialAsOf)+
       (diagnostics?.display==='RETAINED'?' \u00b7 Refresh failed':'')+(r.stale?' \u00b7 Last inventory '+date(r.inventoryAsOf):''));
-    // History remains account-wide when the performance scope changes.
-    const key=JSON.stringify([account.trades,account.availability,account.complete,account.availability==='STALE'?account.asOf:null]);
+    const account=r;
+    const key=JSON.stringify([account.scope,account.trades,account.availability,account.complete,account.availability==='STALE'?account.asOf:null]);
     if(key!==historyKey){
       historyKey=key;
       window.dispatchEvent(new CustomEvent('rrr-v4-completed-trade-activity',{detail:account}));

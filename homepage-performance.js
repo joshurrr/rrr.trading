@@ -6,9 +6,9 @@
   const money=v=>v===null?'Unavailable':(v>0?'+':'')+v.toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2})+' USDT';
   const tone=v=>v>0?'up':v<0?'down':'neutral';
   const RETENTION_MS=600000;
-  const validTrade=row=>row&&stamp(row.closed_at)!==null&&number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&typeof row.symbol==='string'&&!!row.symbol.trim()&&['LONG','SHORT'].includes(row.side);
+  const validTrade=row=>row&&stamp(row.closed_at)!==null&&number(row.net_pnl)!==null&&typeof row.symbol==='string'&&!!row.symbol.trim()&&['LONG','SHORT'].includes(row.side);
   function createRetention(){
-    const saved={statistics:null,fees:null,history:null,accountPerformance:null};
+    const saved={history:null};
     const responseTime=(data,now)=>{const served=stamp(data?.served_at);return data?.version==='live-read-api-v1'&&data.mode==='bybit_live'&&served!==null&&served<=now+30000&&now-served<120000?served:null;};
     function lane(key,candidate,asOf,expiry,served,valid,now){
       let prior=saved[key];if(prior&&now-prior.acceptedAt>=RETENTION_MS){saved[key]=prior=null;}
@@ -20,26 +20,20 @@
     }
     return {apply(data,now=Date.now()){
       if(data?.version!=='live-read-api-v1'||data.mode!=='bybit_live')return data;
-      const result=structuredClone(data),served=responseTime(data,now),history=result.completed_trades||{},performance=history.performance||{};
-      const stats=performance.statistics,statsAsOf=stamp(stats?.as_of??performance.as_of??history.as_of),statsExpiry=stamp(stats?.expires_at??performance.expires_at);
-      const statsValid=Number.isInteger(stats?.count_24h)&&stats.count_24h>=0&&Number.isInteger(stats?.wins_24h)&&stats.wins_24h>=0&&stats.wins_24h<=stats.count_24h&&number(stats?.net_pnl_24h)!==null;
-      const fees=performance.fees,feesAsOf=stamp(fees?.as_of??performance.as_of??history.as_of),feesExpiry=stamp(fees?.expires_at??performance.expires_at);
-      const feesValid=number(fees?.execution_fees_24h)!==null&&number(fees.execution_fees_24h)>=0;
-      const rows=history.items,historyAsOf=stamp(history.as_of),historyExpiry=stamp(history.expires_at);
-      const historyValid=Array.isArray(rows)&&rows.every(row=>validTrade(row)&&stamp(row.closed_at)<=historyAsOf)&&history.truncated!==true;
-      const retainedStats=lane('statistics',stats,statsAsOf,statsExpiry,served,statsValid,now);
-      const retainedFees=lane('fees',fees,feesAsOf,feesExpiry,served,feesValid,now);
-      const retainedHistory=lane('history',history,historyAsOf,historyExpiry,served,historyValid,now);
+      const result=structuredClone(data),served=responseTime(data,now),history=result.completed_trades||{};
       const account=history.account_performance;
-      const accountAsOf=stamp(account?.as_of??account?.source_as_of);
-      const financialAsOf=stamp(account?.source_as_of??account?.as_of);
-      const retainedAccount=lane('accountPerformance',account,accountAsOf,historyExpiry,served,
-        !!account&&account.version==='bybit-account-performance-v1'&&account.availability==='AVAILABLE'&&
-        account.scopes&&typeof account.scopes==='object',now);
-      result.completed_trades={...history,performance:{...performance,statistics:retainedStats,fees:retainedFees}};
-      if(saved.history&&retainedHistory?.availability==='STALE')result.completed_trades={...retainedHistory,
-        availability:'STALE',truncated:false,performance:result.completed_trades.performance};
-      if(retainedAccount)result.completed_trades.account_performance=retainedAccount;
+      const asOf=stamp(history.as_of),expiry=stamp(history.expires_at);
+      const valid=account?.availability==='AVAILABLE'&&account.version==='bybit-account-performance-v1'&&
+        stamp(account.window_end??account.as_of)===asOf&&history.truncated!==true&&
+        Array.isArray(history.items)&&history.items.every(row=>validTrade(row)&&stamp(row.closed_at)<=asOf);
+      const retained=lane('history',history,asOf,expiry,served,valid,now);
+      if(retained?.availability==='STALE'){
+        retained.account_performance.availability='STALE';
+        for(const metric of [retained.performance?.statistics,retained.performance?.fees]){
+          if(metric?.availability==='AVAILABLE')metric.availability='STALE';
+        }
+        result.completed_trades=retained;
+      }
       return result;
     }};
   }
@@ -83,7 +77,8 @@
       const historyAvailability=history?.availability&&history.availability!=='UNAVAILABLE'&&
         (!fresh||(historyExpiry!==null&&historyExpiry<=now))?'STALE':history?.availability||'UNAVAILABLE';
       const asOf=stamp(history?.as_of)??now;
-      const trades=(history?.items||[]).filter(row=>stamp(row.closed_at)>asOf-86400000&&
+      const trades=(history?.items||[]).filter(row=>(selectedScope==='ACCOUNT_WIDE'||
+        row.entry_authority===(selectedScope==='AI_TRADING'?'SOL':'MANUAL'))&&stamp(row.closed_at)>asOf-86400000&&
         stamp(row.closed_at)<=asOf);
       const scopedItems=selectedScope==='ACCOUNT_WIDE'?items:known&&items.every(p=>p.entry_authority==='SOL'||p.entry_authority==='MANUAL')?
         items.filter(p=>p.entry_authority===(selectedScope==='AI_TRADING'?'SOL':'MANUAL')):null;
@@ -114,6 +109,8 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
         net:netKnown?number(aggregate.net):null,open,fees:feesKnown?number(feeMetric.fees):null,
         count:statisticsComplete?number(aggregate.closed):null,wins:statisticsComplete?number(aggregate.wins):null,
         attributionRemainder:number(account?.attribution_remainder?.net),accountAvailability:account?.availability||'UNAVAILABLE',
+        closedPnl:accountKnown?number(aggregate.closed_pnl):null,closedFees:accountKnown?number(aggregate.closed_fees):null,
+        embeddedFunding:accountKnown?number(aggregate.embedded_funding):null,
         funding:accountKnown?number(aggregate.funding):null,realized:accountKnown?number(aggregate.realized):null,
         statsAvailability,feesAvailability,statsAsOf:aggregate?.as_of??history?.performance?.as_of??history?.as_of,
         feesAsOf:feeMetric?.as_of??history?.performance?.as_of??history?.as_of,
@@ -128,7 +125,14 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
     return {live:false,trades:[],complete:false,availability:'UNAVAILABLE',served_at:data?.served_at,
       count:null,wins:null,net:null,open:null,positions:null,sources:null,shorts:null,longs:null,fees:null};
   }
-  scope.HomePerformance={model,number,money,tone,createRetention};
+  function netNote(r){
+    if(r.net===null)return 'Account performance unavailable';
+    if(r.closedPnl==null||r.embeddedFunding==null||r.funding==null)return 'Net after fees and funding';
+    return 'Closed '+r.closedPnl.toFixed(8)+' less included funding ('+r.embeddedFunding.toFixed(8)+') + 24h funding ('+r.funding.toFixed(8)+')';
+  }
+  const feeNote=r=>r.fees===null?'Fee evidence unavailable':'All fills in 24h'+
+    (r.closedFees==null?'':' · Closed trades include '+r.closedFees.toFixed(8)+' USDT');
+  scope.HomePerformance={netNote,feeNote,model,number,money,tone,createRetention};
   if(typeof module!=='undefined')module.exports=scope.HomePerformance;
   if(typeof document==='undefined')return;
   const $=id=>document.getElementById(id);if(!$('home-trading-performance'))return;
@@ -139,8 +143,7 @@ return {live:true,trades,complete,availability:historyAvailability,stale:!openAv
     const diagnostics=lastDetail.diagnostics||{},now=diagnostics.estimated_server_time_ms??Date.now();
     const data=retention.apply(lastDetail.data,now);
     const result=model(data,diagnostics,now,lastDetail.retainedPositions,selectedScope);
-    if(scope.HomeV2)scope.HomeV2.performance(result,diagnostics,selectedScope==='ACCOUNT_WIDE'?result:
-      model(data,diagnostics,now,lastDetail.retainedPositions,'ACCOUNT_WIDE'));
+    if(scope.HomeV2)scope.HomeV2.performance(result,diagnostics);
     else paint(result,diagnostics);
   };
   tabs.forEach(tab=>tab.addEventListener('click',()=>{
@@ -176,7 +179,7 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
     const asOfNote=value=>stamp(value)===null?'time unavailable':new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST';
     const staleAggregate='STALE · Last verified aggregate as of '+asOfNote(result.statsAsOf);
     $('performance-net-note').textContent=result.net===null?(result.statsAvailability==='STALE'?'STALE · Bybit account records':'Verified Bybit account performance unavailable'):
-      result.statsAvailability==='STALE'?'STALE · Last verified Bybit account performance':'Net after fees and funding';
+      result.statsAvailability==='STALE'?'STALE · Last verified Bybit account performance':netNote(result);
     $('performance-closed-note').textContent=result.statisticsComplete?
       (result.statsAvailability==='STALE'?'STALE · Last verified exchange records':'Completed trades in the last 24h'):
       result.statsAvailability==='STALE'?'STALE · Trade count evidence incomplete':'Trade count evidence unavailable';
@@ -184,7 +187,7 @@ const historyNote=result.availability==='STALE'?'STALE · Last verified history 
       result.openGross?(result.openStale?'STALE · Gross before fees · '+asOfNote(new Date(result.openAsOf).toISOString()):'Gross · before fees'):
       result.openStale?'Last verified net valuation'+(result.openAsOf===null?' · timestamp unavailable':' · '+new Date(result.openAsOf).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'})+' AEST'):'Estimated net · incl. closing fees';
     $('performance-fees-note').textContent=result.fees===null?(result.feesAvailability==='STALE'?'STALE · Fee evidence unavailable':'Fee evidence unavailable'):
-      result.feesAvailability==='STALE'?'STALE · Last verified Bybit fees':'Recorded exchange fees';
+      result.feesAvailability==='STALE'?'STALE · Last verified Bybit fees':feeNote(result);
     const rate=result.count>0?100*result.wins/result.count:null;
     const winRate=$('performance-win-rate');
     winRate.textContent=rate===null?'—':rate.toFixed(1)+'%';

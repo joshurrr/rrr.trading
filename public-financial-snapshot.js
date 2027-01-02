@@ -53,7 +53,7 @@
     const closed=stamp(row?.closed_at);
     return !!row&&typeof row==='object'&&!Array.isArray(row)&&closed!==null&&closed<=served&&
       typeof row.symbol==='string'&&!!row.symbol.trim()&&['LONG','SHORT'].includes(row.side)&&
-      number(row.net_pnl)!==null&&number(row.realized_pnl)!==null&&
+      number(row.net_pnl)!==null&&
       (!row.exchange||row.exchange==='bybit')&&
       (!row.instrument_type||row.instrument_type==='linear_perpetual')&&
       (!row.identity||(row.identity.exchange==='bybit'&&row.identity.instrument_id===row.symbol&&
